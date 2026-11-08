@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -20,10 +21,15 @@ import '../../data/verification_repository.dart';
 /// Settings → Custom Schemas. The organization's dynamic schema
 /// configurations (`/auth/organizations/{org_id}/schema-configs`,
 /// dynamic_schema_flutter_trumarkz.md §15–§16): list, create from a pasted
-/// sample record, edit (new version), set default and deactivate.
+/// sample record, register an existing Dhiway space/schema pair, edit (new
+/// version), upload an image and deactivate.
 ///
-/// Configurations a SuperAdmin created or last edited are read-only here —
-/// the backend answers 403 for any change to them.
+/// Defaults are chosen in Dhiway Spaces only; `is_default` is shown here
+/// read-only and the schema-config set-default endpoint is never called.
+///
+/// Configurations a SuperAdmin created or last edited can't be edited or
+/// switched off here (the backend answers 403), but the organization may
+/// still upload or replace their image.
 ///
 /// Styled like the other Settings sub-pages (white app bar, bordered cards).
 /// These pages sit inside the org shell, so scroll content keeps clearance
@@ -91,6 +97,36 @@ const Map<String, String> _exampleRecords = <String, String>{
       '{\n  "product_name": "Air Purifier",\n  "model_no": "AP-200",\n'
       '  "warrenty_period": "24 months"\n}',
 };
+
+/// Route `extra` for [SchemaConfigEditorPage].
+class SchemaConfigEditorArgs {
+  const SchemaConfigEditorArgs({
+    this.existing,
+    this.registered = const <SchemaConfig>[],
+    this.prefillSpaceId,
+    this.prefillSchemaId,
+    this.prefillSpaceType,
+  });
+
+  /// Editing saves a new version; null registers version 1.
+  final SchemaConfig? existing;
+
+  /// The organization's configs, used to flag a pair that is already
+  /// registered before the request goes out.
+  final List<SchemaConfig> registered;
+
+  /// Prefilled IDs for registering an existing Dhiway space. No backend API
+  /// lists unregistered Dhiway Spaces yet, so nothing in the app passes
+  /// these today; a caller that gets such a list can open the editor with
+  /// them.
+  final String? prefillSpaceId;
+  final String? prefillSchemaId;
+  final String? prefillSpaceType;
+}
+
+String _shortId(String id) => id.length <= 14
+    ? id
+    : '${id.substring(0, 6)}…${id.substring(id.length - 6)}';
 
 String _orgId(WidgetRef ref) =>
     ref.read(authNotifierProvider).valueOrNull?.userProfile?.id ?? '';
@@ -174,7 +210,10 @@ class _SchemaConfigsPageState extends ConsumerState<SchemaConfigsPage> {
     // A real shell route, so the bottom nav (Dashboard/Profile) still works.
     final bool? saved = await context.push<bool>(
       AppRouter.settingsSchemaEditorPath,
-      extra: existing,
+      extra: SchemaConfigEditorArgs(
+        existing: existing,
+        registered: _configs.valueOrNull ?? const <SchemaConfig>[],
+      ),
     );
     if (saved == true) await _load();
   }
@@ -281,14 +320,6 @@ class _SchemaConfigsPageState extends ConsumerState<SchemaConfigsPage> {
     }
   }
 
-  Future<void> _setDefault(SchemaConfig config) => _run(
-    config,
-    () => ref
-        .read(verificationRepositoryProvider)
-        .setDefaultSchemaConfig(orgId: _orgId(ref), configId: config.id),
-    '"${config.label}" is now the default.',
-  );
-
   Future<void> _deactivate(SchemaConfig config) async {
     final bool confirmed = await showConfirmSheet(
       context,
@@ -325,7 +356,7 @@ class _SchemaConfigsPageState extends ConsumerState<SchemaConfigsPage> {
     }
     setState(() => _busy.add(config.id));
     try {
-      await ref
+      final SchemaConfig updated = await ref
           .read(verificationRepositoryProvider)
           .uploadSchemaConfigImage(
             orgId: _orgId(ref),
@@ -334,10 +365,48 @@ class _SchemaConfigsPageState extends ConsumerState<SchemaConfigsPage> {
             fileName: file.name,
             extension: file.extension,
           );
-      await _load();
-      _toast('Schema image updated.');
+      // A replaced image may keep the same URL: drop the cached bytes for
+      // both the old and the returned URL so the new image is fetched.
+      final String? newUrl = updated.imageUrl;
+      for (final String? url in <String?>{config.imageUrl, newUrl}) {
+        if (url != null) {
+          PaintingBinding.instance.imageCache.evict(NetworkImage(url));
+        }
+      }
+      if (!mounted) return;
+      final List<SchemaConfig>? current = _configs.valueOrNull;
+      if (current != null && newUrl != null) {
+        setState(
+          () => _configs = AsyncData(<SchemaConfig>[
+            for (final SchemaConfig c in current)
+              c.id == config.id
+                  ? c.copyWith(
+                      imageUrl: newUrl,
+                      imageContentType: updated.imageContentType,
+                      imageUpdatedAt:
+                          updated.imageUpdatedAt ??
+                          DateTime.now().toIso8601String(),
+                    )
+                  : c,
+          ]),
+        );
+      }
+      _toast(
+        config.imageUrl == null
+            ? 'Schema image added.'
+            : 'Schema image replaced.',
+      );
+      // Pick up any other server-side changes in the background.
+      unawaited(_load());
     } on ApiException catch (error) {
-      _toast(error.message);
+      _toast(switch (error.statusCode) {
+        403 => 'You can only change images for your organization\'s schemas.',
+        404 => 'This schema no longer exists. Refreshing…',
+        413 => 'Image must be 5 MB or smaller.',
+        415 => 'Choose a PNG, JPEG, or WebP image.',
+        _ => error.message,
+      });
+      if (error.statusCode == 404) unawaited(_load());
     } catch (_) {
       _toast('Couldn\'t upload the image. Please try again.');
     } finally {
@@ -427,9 +496,10 @@ class _SchemaConfigsPageState extends ConsumerState<SchemaConfigsPage> {
               icon: Icons.schema_outlined,
               title: 'No custom schemas yet',
               message:
-                  'Batches use the standard layout. Create a schema from one '
-                  'sample record to use your own fields.',
-              actionLabel: 'Create schema',
+                  'Batches use the standard layout. Register an existing '
+                  'Dhiway schema with one sample record to use your own '
+                  'fields.',
+              actionLabel: 'Register schema',
               onAction: () => _openEditor(),
             ),
           for (final String type in _semanticFields.keys)
@@ -450,7 +520,6 @@ class _SchemaConfigsPageState extends ConsumerState<SchemaConfigsPage> {
                         busy: _busy.contains(c.id),
                         onEdit: () => _openEditor(existing: c),
                         onUploadImage: () => _uploadImage(c),
-                        onSetDefault: () => _setDefault(c),
                         onDeactivate: () => _deactivate(c),
                       ),
                     ],
@@ -487,7 +556,6 @@ class _SchemaRow extends ConsumerWidget {
     required this.busy,
     required this.onEdit,
     required this.onUploadImage,
-    required this.onSetDefault,
     required this.onDeactivate,
   });
 
@@ -495,7 +563,6 @@ class _SchemaRow extends ConsumerWidget {
   final bool busy;
   final VoidCallback onEdit;
   final VoidCallback onUploadImage;
-  final VoidCallback onSetDefault;
   final VoidCallback onDeactivate;
 
   @override
@@ -553,35 +620,50 @@ class _SchemaRow extends ConsumerWidget {
                         color: Color(0xFF94A3B8),
                       ),
                     ),
-                    if (config.isDefault ||
-                        !config.isActive ||
-                        config.isSuperAdminManaged) ...<Widget>[
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: <Widget>[
-                          if (config.isDefault)
-                            const _Tag(
-                              'Default',
-                              bg: AppColors.badgeValidBg,
-                              fg: AppColors.badgeValidFg,
-                            ),
-                          if (!config.isActive)
-                            const _Tag(
-                              'Switched off',
-                              bg: AppColors.badgeManualBg,
-                              fg: _muted,
-                            ),
-                          if (config.isSuperAdminManaged)
-                            const _Tag(
-                              'Managed by TruMarkZ',
-                              bg: AppColors.blueTint,
-                              fg: _navy,
-                            ),
-                        ],
+                    if (config.schemaId.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 3),
+                      Text(
+                        'Dhiway schema ${_shortId(config.schemaId)}'
+                        '${config.spaceId.isEmpty ? '' : ' • space ${_shortId(config.spaceId)}'}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 11,
+                          color: Color(0xFF94A3B8),
+                        ),
                       ),
                     ],
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: <Widget>[
+                        const _Tag(
+                          'Registered',
+                          bg: AppColors.blueTint,
+                          fg: _navy,
+                        ),
+                        if (config.isDefault)
+                          const _Tag(
+                            'Default (Dhiway Spaces)',
+                            bg: AppColors.badgeValidBg,
+                            fg: AppColors.badgeValidFg,
+                          ),
+                        if (!config.isActive)
+                          const _Tag(
+                            'Switched off',
+                            bg: AppColors.badgeManualBg,
+                            fg: _muted,
+                          ),
+                        if (config.isSuperAdminManaged)
+                          const _Tag(
+                            'Managed by TruMarkZ',
+                            bg: AppColors.blueTint,
+                            fg: _navy,
+                          ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -609,17 +691,18 @@ class _SchemaRow extends ConsumerWidget {
                   position: PopupMenuPosition.under,
                   onSelected: (String choice) => switch (choice) {
                     'image' => onUploadImage(),
-                    'default' => onSetDefault(),
                     'off' => onDeactivate(),
                     _ => onEdit(),
                   },
                   itemBuilder: (BuildContext context) =>
                       <PopupMenuEntry<String>>[
-                        const PopupMenuItem<String>(
+                        PopupMenuItem<String>(
                           value: 'image',
                           child: _MenuRow(
                             Icons.image_outlined,
-                            'Upload or replace image',
+                            config.imageUrl == null
+                                ? 'Upload image'
+                                : 'Replace image',
                           ),
                         ),
                         if (editable) ...<PopupMenuEntry<String>>[
@@ -627,14 +710,6 @@ class _SchemaRow extends ConsumerWidget {
                             value: 'edit',
                             child: _MenuRow(Icons.edit_outlined, 'Edit schema'),
                           ),
-                          if (!config.isDefault)
-                            const PopupMenuItem<String>(
-                              value: 'default',
-                              child: _MenuRow(
-                                Icons.star_outline_rounded,
-                                'Make default',
-                              ),
-                            ),
                           const PopupMenuItem<String>(
                             value: 'off',
                             child: _MenuRow(
@@ -742,9 +817,16 @@ class _SchemaInfoContent extends StatelessWidget {
           'a schema is for People, Product or Warranty batches.',
         ),
         point(
+          Icons.link_rounded,
+          'Registers existing IDs:',
+          'a schema uses a space ID and schema ID that already exist on '
+              'Dhiway. Nothing new is created on Dhiway.',
+        ),
+        point(
           Icons.star_outline_rounded,
-          'Default is automatic:',
-          'new batches of that type use the default schema.',
+          'Defaults live in Dhiway Spaces:',
+          'choose your default People, Product and Warranty schemas there. '
+              'New batches of that type use it automatically.',
         ),
         point(
           Icons.table_view_outlined,
@@ -756,8 +838,9 @@ class _SchemaInfoContent extends StatelessWidget {
   }
 }
 
-/// Schema images are protected by the organization bearer token. Uploading or
-/// changing one remains a SuperAdmin web operation; this is the app preview.
+/// Schema images are protected by the organization bearer token, so they are
+/// fetched with it. Organizations upload or replace them from the row menu,
+/// including on SuperAdmin-created configurations.
 class _SchemaImage extends ConsumerWidget {
   const _SchemaImage({required this.config});
 
@@ -788,6 +871,10 @@ class _SchemaImage extends ConsumerWidget {
                 final String? token = snapshot.data?.trim();
                 return Image.network(
                   config.imageUrl!,
+                  // Rebuild (and refetch) when the image is replaced.
+                  key: ValueKey<String>(
+                    '${config.imageUrl}|${config.imageUpdatedAt ?? ''}',
+                  ),
                   width: 34,
                   height: 34,
                   fit: BoxFit.cover,
@@ -802,18 +889,30 @@ class _SchemaImage extends ConsumerWidget {
   }
 }
 
-/// Settings → Custom Schemas → New / Edit (route
-/// [AppRouter.settingsSchemaEditorPath], `extra` = the config to edit).
+/// Settings → Custom Schemas → Register / Edit (route
+/// [AppRouter.settingsSchemaEditorPath], `extra` = [SchemaConfigEditorArgs]).
+///
+/// Registering only records an existing Dhiway space/schema pair; it never
+/// creates anything on Dhiway. Editing saves a new version with the same
+/// IDs.
 class SchemaConfigEditorPage extends ConsumerStatefulWidget {
-  const SchemaConfigEditorPage({super.key, this.existing});
+  const SchemaConfigEditorPage({
+    super.key,
+    this.args = const SchemaConfigEditorArgs(),
+  });
 
-  /// Editing saves a new version; null creates version 1.
-  final SchemaConfig? existing;
+  final SchemaConfigEditorArgs args;
 
   @override
   ConsumerState<SchemaConfigEditorPage> createState() =>
       _SchemaConfigEditorPageState();
 }
+
+const JsonEncoder _prettyJson = JsonEncoder.withIndent('  ');
+
+const String _dhiwaySchemaHint =
+    '{\n  "title": "Staff credential",\n  "properties": {\n'
+    '    "name": { "type": "string" }\n  }\n}';
 
 class _SchemaConfigEditorPageState
     extends ConsumerState<SchemaConfigEditorPage> {
@@ -822,43 +921,100 @@ class _SchemaConfigEditorPageState
   late final TextEditingController _schemaId;
   late final TextEditingController _spaceId;
   final TextEditingController _sample = TextEditingController();
+  final TextEditingController _dhiwaySchema = TextEditingController();
   final Map<String, TextEditingController> _mapping =
       <String, TextEditingController>{};
-  bool _isDefault = false;
+
+  /// Saved values as first shown, so unchanged boxes are not resent.
+  String _initialSample = '';
+  String _initialDhiwaySchema = '';
+
+  /// Set only by the explicit "Remove" action.
+  bool _clearDhiwaySchema = false;
+
   bool _saving = false;
+
+  /// The server accepted the save but returned warnings; another tap must
+  /// not save a second version.
+  bool _saved = false;
   bool _showAdvanced = false;
   String? _labelError;
   String? _schemaIdError;
+  String? _spaceIdError;
   String? _sampleError;
+  String? _dhiwaySchemaError;
   List<String> _inlineWarnings = const <String>[];
   List<String> _serverErrors = const <String>[];
 
-  bool get _editing => widget.existing != null;
+  SchemaConfig? get _existing => widget.args.existing;
+  bool get _editing => _existing != null;
+
+  /// Registered IDs never change on a new version.
+  bool get _schemaIdLocked => _existing?.schemaId.isNotEmpty == true;
+  bool get _spaceIdLocked => _existing?.spaceId.isNotEmpty == true;
+
+  bool get _prefilled =>
+      !_editing &&
+      ((widget.args.prefillSchemaId ?? '').trim().isNotEmpty ||
+          (widget.args.prefillSpaceId ?? '').trim().isNotEmpty);
+
+  bool get _hasSavedDhiwaySchema => _existing?.dhiwaySchema != null;
 
   @override
   void initState() {
     super.initState();
-    final SchemaConfig? c = widget.existing;
-    _spaceType = c?.spaceType.isNotEmpty == true ? c!.spaceType : 'human';
+    final SchemaConfig? c = _existing;
+    final String prefillType = (widget.args.prefillSpaceType ?? '')
+        .trim()
+        .toLowerCase();
+    _spaceType = c?.spaceType.isNotEmpty == true
+        ? c!.spaceType
+        : (_semanticFields.containsKey(prefillType) ? prefillType : 'human');
     _label = TextEditingController(text: c?.label ?? '');
-    _schemaId = TextEditingController(text: c?.schemaId ?? '');
-    _spaceId = TextEditingController(text: c?.spaceId ?? '');
-    _isDefault = c?.isDefault ?? false;
+    _schemaId = TextEditingController(
+      text: c?.schemaId ?? widget.args.prefillSchemaId?.trim() ?? '',
+    );
+    _spaceId = TextEditingController(
+      text: c?.spaceId ?? widget.args.prefillSpaceId?.trim() ?? '',
+    );
+    _initialSample = c?.sampleRecord == null
+        ? ''
+        : _prettyJson.convert(c!.sampleRecord);
+    _sample.text = _initialSample;
+    _initialDhiwaySchema = c?.dhiwaySchema == null
+        ? ''
+        : _prettyJson.convert(c!.dhiwaySchema);
+    _dhiwaySchema.text = _initialDhiwaySchema;
+    // Live "already registered" hint while typing IDs.
+    _schemaId.addListener(_onIdsChanged);
+    _spaceId.addListener(_onIdsChanged);
     _resetMapping();
     _showAdvanced = _mapping.values.any(
       (TextEditingController t) => t.text.isNotEmpty,
     );
   }
 
+  void _onIdsChanged() {
+    if (mounted && !_editing) setState(() {});
+  }
+
   /// Input mapping holds only the user's own choices; nothing is guessed.
+  /// Saved keys outside the known semantic list are kept, so a new version
+  /// doesn't silently drop them.
   void _resetMapping() {
     for (final TextEditingController c in _mapping.values) {
       c.dispose();
     }
     _mapping.clear();
+    final SchemaConfig? existing = _existing;
     final Map<String, dynamic> saved =
-        widget.existing?.inputMap ?? const <String, dynamic>{};
-    for (final String field in _semanticFields[_spaceType]!) {
+        existing != null && existing.spaceType == _spaceType
+        ? existing.inputMap
+        : const <String, dynamic>{};
+    for (final String field in <String>{
+      ..._semanticFields[_spaceType]!,
+      ...saved.keys,
+    }) {
       _mapping[field] = TextEditingController(
         text: saved[field]?.toString() ?? '',
       );
@@ -871,47 +1027,150 @@ class _SchemaConfigEditorPageState
     _schemaId.dispose();
     _spaceId.dispose();
     _sample.dispose();
+    _dhiwaySchema.dispose();
     for (final TextEditingController c in _mapping.values) {
       c.dispose();
     }
     super.dispose();
   }
 
-  /// The pasted record, verbatim; null when the box is empty.
-  Map<String, dynamic>? _parseSample() {
-    final String raw = _sample.text.trim();
-    if (raw.isEmpty) return null;
-    final dynamic decoded = jsonDecode(raw);
+  /// Another active config that already registers the typed pair.
+  SchemaConfig? get _duplicate {
+    if (_editing) return null;
+    final String schemaId = _schemaId.text.trim();
+    final String spaceId = _spaceId.text.trim();
+    if (schemaId.isEmpty || spaceId.isEmpty) return null;
+    for (final SchemaConfig c in widget.args.registered) {
+      if (c.isActive && c.registers(spaceId: spaceId, schemaId: schemaId)) {
+        return c;
+      }
+    }
+    return null;
+  }
+
+  /// One JSON object, verbatim; null when [raw] is blank.
+  static Map<String, dynamic>? _parseObject(String raw, String example) {
+    final String text = raw.trim();
+    if (text.isEmpty) return null;
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(text);
+    } on FormatException {
+      throw const FormatException(
+        'This isn\'t valid JSON. Check quotes, commas and brackets.',
+      );
+    }
     if (decoded is! Map) {
-      throw const FormatException('Paste one JSON object, like {"name": …}.');
+      throw FormatException('Paste one JSON object, like $example.');
     }
     return Map<String, dynamic>.from(decoded);
   }
 
+  List<String> _describeError(ApiException e) {
+    final String detail = e.message.trim();
+    final String lower = detail.toLowerCase();
+    final bool duplicate =
+        !_editing &&
+        (e.statusCode == 409 ||
+            (e.statusCode == 400 &&
+                lower.contains('already') &&
+                (lower.contains('regist') || lower.contains('exist'))));
+    if (duplicate) {
+      return <String>[
+        'This Dhiway schema is already registered for your organization. '
+            'Edit the existing schema to save a new version instead.',
+        if (detail.isNotEmpty) detail,
+      ];
+    }
+    return switch (e.statusCode) {
+      403 =>
+        _editing
+            ? <String>[
+                'This schema is managed by TruMarkZ, so your organization '
+                    'can\'t save new versions of it. You can still change '
+                    'its image from the schema list.',
+              ]
+            : <String>[detail],
+      404 => <String>[
+        'This schema no longer exists. Go back and refresh the list.',
+      ],
+      409 => <String>[
+        'This schema was changed somewhere else while you were editing. '
+            'Go back, refresh and try again.',
+        if (detail.isNotEmpty) detail,
+      ],
+      _ => e.errors.isNotEmpty ? e.errors : <String>[detail],
+    };
+  }
+
   Future<void> _save() async {
     if (_saving) return;
+    if (_saved) {
+      context.pop(true);
+      return;
+    }
     final String label = _label.text.trim();
+    final String schemaId = _schemaIdLocked
+        ? _existing!.schemaId
+        : _schemaId.text.trim();
+    final String spaceId = _spaceIdLocked
+        ? _existing!.spaceId
+        : _spaceId.text.trim();
+
+    // Sample record: unchanged or blank keeps the saved fields.
     Map<String, dynamic>? sample;
     String? sampleError;
-    try {
-      sample = _parseSample();
-    } on FormatException catch (e) {
-      sampleError = e.message.contains('JSON object')
-          ? e.message
-          : 'This isn\'t valid JSON. Check quotes, commas and brackets.';
+    final String sampleText = _sample.text.trim();
+    if (!(_editing && sampleText == _initialSample.trim())) {
+      try {
+        sample = _parseObject(sampleText, '{"name": …}');
+      } on FormatException catch (e) {
+        sampleError = e.message;
+      }
     }
     if (sampleError == null && !_editing && sample == null) {
       sampleError = 'Paste one sample record so we can find its fields.';
     }
+
+    // Dhiway schema: blank or unchanged keeps the saved JSON; only the
+    // explicit Remove action clears it.
+    Map<String, dynamic>? dhiwaySchema;
+    String? dhiwayError;
+    final String dhiwayText = _dhiwaySchema.text.trim();
+    if (!_clearDhiwaySchema &&
+        !(_editing && dhiwayText == _initialDhiwaySchema.trim())) {
+      try {
+        dhiwaySchema = _parseObject(dhiwayText, '{"properties": …}');
+      } on FormatException catch (e) {
+        dhiwayError = e.message;
+      }
+    }
+
+    final SchemaConfig? duplicate = _duplicate;
     setState(() {
       _labelError = label.isEmpty ? 'Give the schema a name.' : null;
-      _schemaIdError = _schemaId.text.trim().isEmpty
-          ? 'Schema ID is required.'
+      _schemaIdError = schemaId.isEmpty
+          ? 'Enter the existing Dhiway schema ID.'
+          : null;
+      _spaceIdError = !_editing && spaceId.isEmpty
+          ? 'Enter the existing Dhiway space ID.'
           : null;
       _sampleError = sampleError;
-      _serverErrors = const <String>[];
+      _dhiwaySchemaError = dhiwayError;
+      _serverErrors = duplicate == null
+          ? const <String>[]
+          : <String>[
+              'This space ID and schema ID are already registered as '
+                  '"${duplicate.label}". Edit that schema to save a new '
+                  'version instead.',
+            ];
     });
-    if (_labelError != null || _schemaIdError != null || sampleError != null) {
+    if (_labelError != null ||
+        _schemaIdError != null ||
+        _spaceIdError != null ||
+        sampleError != null ||
+        dhiwayError != null ||
+        duplicate != null) {
       return;
     }
 
@@ -928,27 +1187,28 @@ class _SchemaConfigEditorPageState
       final SchemaConfigSaveResponse res = _editing
           ? await repo.createSchemaConfigVersion(
               orgId: orgId,
-              configId: widget.existing!.id,
+              configId: _existing!.id,
               spaceType: _spaceType,
               schemaVariant: '',
-              schemaId: _schemaId.text,
-              spaceId: _spaceId.text,
+              schemaId: schemaId,
+              spaceId: spaceId,
               label: label,
-              isDefault: _isDefault,
               sampleRecord: sample,
+              dhiwaySchema: dhiwaySchema,
+              clearDhiwaySchema: _clearDhiwaySchema,
               inputMap: inputMap,
               // Keep output mappings this screen doesn't edit.
-              outputMap: widget.existing!.outputMap,
+              outputMap: _existing!.outputMap,
             )
           : await repo.createSchemaConfig(
               orgId: orgId,
               spaceType: _spaceType,
               schemaVariant: '',
-              schemaId: _schemaId.text,
-              spaceId: _spaceId.text,
+              schemaId: schemaId,
+              spaceId: spaceId,
               label: label,
-              isDefault: _isDefault,
               sampleRecord: sample,
+              dhiwaySchema: dhiwaySchema,
               // Nothing matched by hand: let the server link exact names.
               inputMap: inputMap.isEmpty ? null : inputMap,
             );
@@ -963,15 +1223,16 @@ class _SchemaConfigEditorPageState
         }),
       ].where((String value) => value.trim().isNotEmpty).toList();
       if (warnings.isNotEmpty) {
-        setState(() => _inlineWarnings = warnings);
+        setState(() {
+          _saved = true;
+          _inlineWarnings = warnings;
+        });
       } else {
         context.pop(true);
       }
     } on ApiException catch (e) {
       if (!mounted) return;
-      setState(() {
-        _serverErrors = e.errors.isNotEmpty ? e.errors : <String>[e.message];
-      });
+      setState(() => _serverErrors = _describeError(e));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -984,15 +1245,51 @@ class _SchemaConfigEditorPageState
     }
   }
 
+  Widget _note(String text, {Color color = _muted}) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: Text(
+      text,
+      style: TextStyle(
+        fontFamily: 'Inter',
+        fontSize: 12,
+        height: 1.4,
+        color: color,
+      ),
+    ),
+  );
+
+  Widget _registrationStatus() {
+    if (_editing) {
+      return _note('Registered Dhiway IDs stay the same on every version.');
+    }
+    if (_schemaId.text.trim().isEmpty || _spaceId.text.trim().isEmpty) {
+      return _note(
+        'Use the IDs exactly as they exist on Dhiway. Nothing is created on '
+        'Dhiway and the IDs are never changed.',
+      );
+    }
+    final SchemaConfig? duplicate = _duplicate;
+    return duplicate == null
+        ? _note(
+            'Not registered yet — this pair will be registered.',
+            color: AppColors.badgeValidFg,
+          )
+        : _note(
+            'Already registered as "${duplicate.label}".',
+            color: AppColors.danger,
+          );
+  }
+
   @override
   Widget build(BuildContext context) {
     final double bottom = MediaQuery.viewPaddingOf(context).bottom;
+    final bool locked = _saving || _saved;
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: _settingsAppBar(
         context,
-        title: _editing ? 'Edit Schema' : 'New Schema',
-        onBack: () => context.pop(false),
+        title: _editing ? 'Edit Schema' : 'Register Schema',
+        onBack: () => context.pop(_saved),
       ),
       body: GestureDetector(
         onTap: () => FocusScope.of(context).unfocus(),
@@ -1010,9 +1307,11 @@ class _SchemaConfigEditorPageState
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       if (_serverErrors.isNotEmpty) ...<Widget>[
-                        const Text(
-                          'Please correct the following',
-                          style: TextStyle(
+                        Text(
+                          _editing
+                              ? 'Couldn\'t save the new version'
+                              : 'Couldn\'t register this schema',
+                          style: const TextStyle(
                             fontWeight: FontWeight.w700,
                             color: AppColors.danger,
                           ),
@@ -1038,10 +1337,27 @@ class _SchemaConfigEditorPageState
                   ),
                 ),
               ),
+            if (_prefilled)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: _Card(
+                  padding: const EdgeInsets.all(14),
+                  child: const Text(
+                    'IDs prefilled from an unregistered Dhiway space. Check '
+                    'them, then register to use this space here.',
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12.5,
+                      height: 1.4,
+                      color: _muted,
+                    ),
+                  ),
+                ),
+              ),
             const _SectionTitle('Used for'),
             _TypeSelector(
               value: _spaceType,
-              locked: _editing,
+              locked: _editing || locked,
               onChanged: (String t) => setState(() {
                 _spaceType = t;
                 _resetMapping();
@@ -1070,25 +1386,44 @@ class _SchemaConfigEditorPageState
                     label: 'Schema name',
                     hint: 'e.g. Staff onboarding',
                     controller: _label,
-                    enabled: !_saving,
+                    enabled: !locked,
                     errorText: _labelError,
                   ),
                   const SizedBox(height: 14),
                   TMZInput(
-                    label: 'Dhiway schema ID',
-                    hint: 'Schema ID',
-                    controller: _schemaId,
-                    enabled: !_saving,
-                    errorText: _schemaIdError,
+                    label: 'Existing Dhiway space ID',
+                    hint: 'Space ID',
+                    controller: _spaceId,
+                    enabled: !locked && !_spaceIdLocked,
+                    errorText: _spaceIdError,
                   ),
                   const SizedBox(height: 14),
                   TMZInput(
-                    label: 'Dhiway space ID',
-                    hint: 'Space ID',
-                    controller: _spaceId,
-                    enabled: !_saving,
+                    label: 'Existing Dhiway schema ID',
+                    hint: 'Schema ID',
+                    controller: _schemaId,
+                    enabled: !locked && !_schemaIdLocked,
+                    errorText: _schemaIdError,
                   ),
+                  _registrationStatus(),
                 ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            _Card(
+              child: _ToggleRow(
+                icon: Icons.star_outline_rounded,
+                title: 'Default schema',
+                subtitle: _editing
+                    ? (_existing!.isDefault
+                          ? 'This is your default for '
+                                '${(_spaceTypeLabels[_spaceType] ?? '').toLowerCase()} '
+                                'batches. Change defaults in Dhiway Spaces.'
+                          : 'Not the default. Choose defaults in Dhiway Spaces.')
+                    : 'Choose defaults in Dhiway Spaces after registering.',
+                value: _existing?.isDefault ?? false,
+                // Read-only: defaults are managed in Dhiway Spaces.
+                onChanged: null,
               ),
             ),
             const SizedBox(height: 24),
@@ -1100,7 +1435,7 @@ class _SchemaConfigEditorPageState
                     foregroundColor: _navy,
                     visualDensity: VisualDensity.compact,
                   ),
-                  onPressed: _saving
+                  onPressed: locked
                       ? null
                       : () => setState(
                           () => _sample.text = _exampleRecords[_spaceType]!,
@@ -1116,8 +1451,12 @@ class _SchemaConfigEditorPageState
                 children: <Widget>[
                   Text(
                     _editing
-                        ? 'Optional. Paste a new record to replace the fields, '
-                              'or leave it empty to keep them.'
+                        ? (_initialSample.isEmpty
+                              ? 'Optional. Paste a new record to replace the '
+                                    'fields, or leave it empty to keep them.'
+                              : 'This is the saved sample. Leave it as is to '
+                                    'keep the fields, or paste a new record to '
+                                    'replace them.')
                         : 'Paste one record as JSON. Its fields become this '
                               'schema\'s fields.',
                     style: const TextStyle(
@@ -1127,12 +1466,71 @@ class _SchemaConfigEditorPageState
                       color: _muted,
                     ),
                   ),
+                  if (_editing)
+                    _note('Saved fields: ${_existing!.localFields.length}'),
                   const SizedBox(height: 12),
                   _CodeBox(
                     controller: _sample,
-                    enabled: !_saving,
+                    enabled: !locked,
                     errorText: _sampleError,
                     hint: _exampleRecords[_spaceType]!,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+            Row(
+              children: <Widget>[
+                const Expanded(child: _SectionTitle('Dhiway schema JSON')),
+                if (_hasSavedDhiwaySchema)
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: _clearDhiwaySchema
+                          ? _navy
+                          : AppColors.danger,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: locked
+                        ? null
+                        : () => setState(() {
+                            _clearDhiwaySchema = !_clearDhiwaySchema;
+                            _dhiwaySchemaError = null;
+                            _dhiwaySchema.text = _clearDhiwaySchema
+                                ? ''
+                                : _initialDhiwaySchema;
+                          }),
+                    child: Text(_clearDhiwaySchema ? 'Undo remove' : 'Remove'),
+                  ),
+              ],
+            ),
+            _Card(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Text(
+                    _clearDhiwaySchema
+                        ? 'The saved Dhiway schema will be removed when you '
+                              'save this version.'
+                        : _hasSavedDhiwaySchema
+                        ? 'The saved Dhiway schema is shown below. Leave it '
+                              'unchanged or empty to keep it, or edit it to '
+                              'save a new one.'
+                        : 'Optional. Paste the Dhiway schema definition as '
+                              'one JSON object.',
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12.5,
+                      height: 1.4,
+                      color: _clearDhiwaySchema ? AppColors.danger : _muted,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _CodeBox(
+                    controller: _dhiwaySchema,
+                    enabled: !locked && !_clearDhiwaySchema,
+                    errorText: _dhiwaySchemaError,
+                    hint: _dhiwaySchemaHint,
                   ),
                 ],
               ),
@@ -1141,18 +1539,6 @@ class _SchemaConfigEditorPageState
             _Card(
               child: Column(
                 children: <Widget>[
-                  _ToggleRow(
-                    icon: Icons.star_outline_rounded,
-                    title: 'Use as default',
-                    subtitle:
-                        'New ${(_spaceTypeLabels[_spaceType] ?? '').toLowerCase()} '
-                        'batches use this schema automatically.',
-                    value: _isDefault,
-                    onChanged: _saving
-                        ? null
-                        : (bool v) => setState(() => _isDefault = v),
-                  ),
-                  const Divider(height: 1, color: _hairline),
                   _ToggleRow(
                     icon: Icons.link_rounded,
                     title: 'Advanced settings',
@@ -1175,7 +1561,7 @@ class _SchemaConfigEditorPageState
                                 label: e.key.replaceAll('_', ' '),
                                 hint: 'Your field name (optional)',
                                 controller: e.value,
-                                enabled: !_saving,
+                                enabled: !locked,
                               ),
                             ),
                         ],
@@ -1186,7 +1572,9 @@ class _SchemaConfigEditorPageState
             ),
             const SizedBox(height: 28),
             TMZButton(
-              label: _editing ? 'Save new version' : 'Save schema',
+              label: _saved
+                  ? 'Done'
+                  : (_editing ? 'Save new version' : 'Register schema'),
               isLoading: _saving,
               onPressed: _saving ? null : _save,
             ),

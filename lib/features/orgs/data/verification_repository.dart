@@ -435,8 +435,9 @@ class VerificationRepository {
     required String schemaId,
     required String spaceId,
     required String label,
-    bool isDefault = false,
     Map<String, dynamic>? sampleRecord,
+    Map<String, dynamic>? dhiwaySchema,
+    bool clearDhiwaySchema = false,
     List<SchemaLocalField>? localFields,
     Map<String, dynamic>? inputMap,
     Map<String, dynamic>? outputMap,
@@ -449,8 +450,9 @@ class VerificationRepository {
         schemaId: schemaId,
         spaceId: spaceId,
         label: label,
-        isDefault: isDefault,
         sampleRecord: sampleRecord,
+        dhiwaySchema: dhiwaySchema,
+        clearDhiwaySchema: clearDhiwaySchema,
         localFields: localFields,
         inputMap: inputMap,
         outputMap: outputMap,
@@ -461,6 +463,7 @@ class VerificationRepository {
 
   /// Creates a new version. Omitting both [localFields] and a non-empty
   /// [sampleRecord] keeps the previous fields; `localFields: []` clears them.
+  /// A null [dhiwaySchema] keeps the saved one unless [clearDhiwaySchema].
   Future<SchemaConfigSaveResponse> createSchemaConfigVersion({
     required String orgId,
     required String configId,
@@ -469,8 +472,9 @@ class VerificationRepository {
     required String schemaId,
     required String spaceId,
     required String label,
-    bool isDefault = false,
     Map<String, dynamic>? sampleRecord,
+    Map<String, dynamic>? dhiwaySchema,
+    bool clearDhiwaySchema = false,
     List<SchemaLocalField>? localFields,
     Map<String, dynamic>? inputMap,
     Map<String, dynamic>? outputMap,
@@ -483,26 +487,15 @@ class VerificationRepository {
         schemaId: schemaId,
         spaceId: spaceId,
         label: label,
-        isDefault: isDefault,
         sampleRecord: sampleRecord,
+        dhiwaySchema: dhiwaySchema,
+        clearDhiwaySchema: clearDhiwaySchema,
         localFields: localFields,
         inputMap: inputMap,
         outputMap: outputMap,
       ),
     );
     return SchemaConfigSaveResponse.fromJson(res);
-  }
-
-  Future<SchemaConfig> setDefaultSchemaConfig({
-    required String orgId,
-    required String configId,
-  }) async {
-    final Map<String, dynamic> res = await _api.verificationPost(
-      '${_schemaConfigsPath(orgId)}/${Uri.encodeComponent(configId.trim())}/set-default',
-    );
-    return SchemaConfig.fromJson(
-      res['config'] is Map ? Map<String, dynamic>.from(res['config']) : res,
-    );
   }
 
   Future<SchemaConfig> deactivateSchemaConfig({
@@ -557,8 +550,9 @@ class VerificationRepository {
     required String schemaId,
     required String spaceId,
     required String label,
-    required bool isDefault,
     Map<String, dynamic>? sampleRecord,
+    Map<String, dynamic>? dhiwaySchema,
+    bool clearDhiwaySchema = false,
     List<SchemaLocalField>? localFields,
     Map<String, dynamic>? inputMap,
     Map<String, dynamic>? outputMap,
@@ -570,8 +564,14 @@ class VerificationRepository {
       'schema_id': schemaId.trim(),
       'space_id': spaceId.trim(),
       'label': label.trim(),
-      'is_default': isDefault,
+      // `is_default` is never sent: defaults are managed in Dhiway Spaces.
       'sample_record': ?sampleRecord,
+      // Omitted dhiway_schema keeps the saved one; only an explicit removal
+      // sends clear_dhiway_schema.
+      if (clearDhiwaySchema)
+        'clear_dhiway_schema': true
+      else
+        'dhiway_schema': ?dhiwaySchema,
       if (localFields != null)
         'local_fields': localFields
             .map((SchemaLocalField f) => f.toJson())

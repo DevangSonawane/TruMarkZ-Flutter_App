@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// Organization-specific dynamic schema configuration
 /// (`/auth/organizations/{org_id}/schema-configs`).
 ///
@@ -27,6 +29,8 @@ class SchemaConfig {
     this.imageContentType,
     this.imageUpdatedAt,
     this.outputMapSources = const <String, dynamic>{},
+    this.dhiwaySchema,
+    this.sampleRecord,
   });
 
   final String id;
@@ -56,8 +60,19 @@ class SchemaConfig {
   final String? imageUpdatedAt;
   final Map<String, dynamic> outputMapSources;
 
-  /// Organization accounts get a 403 when editing, re-defaulting or
-  /// deactivating a SuperAdmin-managed configuration.
+  /// The saved Dhiway schema definition (`dhiway_schema`), or null when the
+  /// backend has none. Kept as raw JSON; the editor shows it verbatim.
+  final Map<String, dynamic>? dhiwaySchema;
+
+  /// The sample record this version was built from, when the backend
+  /// returns it (`sample_record`).
+  final Map<String, dynamic>? sampleRecord;
+
+  /// `is_default` is read-only in the app: defaults are chosen in Dhiway
+  /// Spaces, never through the schema-config API.
+  ///
+  /// Organization accounts get a 403 when editing or deactivating a
+  /// SuperAdmin-managed configuration (image upload is still allowed).
   bool get isSuperAdminManaged =>
       createdByRole.trim().toLowerCase() == 'super_admin';
 
@@ -120,8 +135,61 @@ class SchemaConfig {
       outputMapSources: json['output_map_sources'] is Map
           ? Map<String, dynamic>.from(json['output_map_sources'] as Map)
           : const <String, dynamic>{},
+      dhiwaySchema: _jsonObject(json['dhiway_schema']),
+      sampleRecord: _jsonObject(json['sample_record']),
     );
   }
+
+  SchemaConfig copyWith({
+    String? imageUrl,
+    String? imageContentType,
+    String? imageUpdatedAt,
+  }) => SchemaConfig(
+    id: id,
+    orgId: orgId,
+    spaceType: spaceType,
+    schemaVariant: schemaVariant,
+    schemaId: schemaId,
+    spaceId: spaceId,
+    label: label,
+    localFields: localFields,
+    inputMap: inputMap,
+    outputMap: outputMap,
+    version: version,
+    isActive: isActive,
+    isDefault: isDefault,
+    previousVersionId: previousVersionId,
+    createdBy: createdBy,
+    createdByRole: createdByRole,
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+    imageUrl: imageUrl ?? this.imageUrl,
+    imageContentType: imageContentType ?? this.imageContentType,
+    imageUpdatedAt: imageUpdatedAt ?? this.imageUpdatedAt,
+    outputMapSources: outputMapSources,
+    dhiwaySchema: dhiwaySchema,
+    sampleRecord: sampleRecord,
+  );
+
+  /// True when this config registers the given Dhiway space/schema pair.
+  bool registers({required String spaceId, required String schemaId}) =>
+      this.schemaId == schemaId.trim() && this.spaceId == spaceId.trim();
+}
+
+/// Accepts a JSON object or a JSON-encoded string of one; anything else
+/// (null, blank, arrays) is treated as "no value".
+Map<String, dynamic>? _jsonObject(dynamic value) {
+  dynamic v = value;
+  if (v is String) {
+    final String raw = v.trim();
+    if (raw.isEmpty) return null;
+    try {
+      v = jsonDecode(raw);
+    } on FormatException {
+      return null;
+    }
+  }
+  return v is Map ? Map<String, dynamic>.from(v) : null;
 }
 
 String? _nullableString(dynamic value) {

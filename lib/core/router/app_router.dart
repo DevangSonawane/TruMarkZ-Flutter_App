@@ -506,9 +506,13 @@ class AppRouter {
                 _slideFadePage(
                   state: state,
                   child: SchemaConfigEditorPage(
-                    existing: state.extra is SchemaConfig
-                        ? state.extra as SchemaConfig
-                        : null,
+                    args: switch (state.extra) {
+                      final SchemaConfigEditorArgs args => args,
+                      final SchemaConfig config => SchemaConfigEditorArgs(
+                        existing: config,
+                      ),
+                      _ => const SchemaConfigEditorArgs(),
+                    },
                   ),
                 ),
           ),
@@ -938,10 +942,7 @@ class AppRouter {
         path: ocrDocumentsFlowPath,
         name: 'ocr_documents_flow',
         pageBuilder: (BuildContext context, GoRouterState state) =>
-            _slideFadePage(
-              state: state,
-              child: const OcrDocumentsFlowPage(),
-            ),
+            _slideFadePage(state: state, child: const OcrDocumentsFlowPage()),
       ),
       GoRoute(
         path: batchCreatedSuccessPath,
