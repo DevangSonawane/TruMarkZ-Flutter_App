@@ -8,6 +8,7 @@ import 'package:http_parser/http_parser.dart';
 import '../../../core/models/schema_config_models.dart';
 import '../../../core/models/sdc_approval_models.dart';
 import '../../../core/models/certificate_access_models.dart';
+import '../../../core/models/holder_sdc_share_models.dart';
 import '../../../core/models/org_permission.dart';
 import '../../../core/models/verification_models.dart';
 import '../../../core/network/api_client.dart';
@@ -257,6 +258,25 @@ class VerificationRepository {
   VerificationRepository(this._api);
 
   final ApiClient _api;
+
+  Future<HolderSdcSharesResponse> getHolderShares(String batchId) async {
+    final Map<String, dynamic> res = await _api.verificationGet(
+      '/sdc/batches/${Uri.encodeComponent(batchId.trim())}/holder-shares',
+    );
+    return HolderSdcSharesResponse.fromJson(res);
+  }
+
+  Future<HolderSdcShareResponse> sendHolderShares(
+    String batchId,
+    List<String> userIds, {
+    required bool resend,
+  }) async {
+    final Map<String, dynamic> res = await _api.verificationPost(
+      '/sdc/batches/${Uri.encodeComponent(batchId.trim())}/holder-shares',
+      data: <String, dynamic>{'user_ids': userIds, 'resend': resend},
+    );
+    return HolderSdcShareResponse.fromJson(res);
+  }
 
   /// Reserved key holding the nested schema record; display-only and never
   /// sent back in edits.

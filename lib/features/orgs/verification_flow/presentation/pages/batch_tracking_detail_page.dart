@@ -21,6 +21,7 @@ import '../../../../../core/widgets/org_top_bar.dart';
 import '../../../../../core/widgets/tmz_card.dart';
 import '../../../data/verification_repository.dart';
 import '../widgets/certificate_access_section.dart';
+import '../widgets/holder_sdc_sharing_section.dart';
 import '../widgets/sdc_partial_approval_section.dart';
 import '../widgets/partial_sdc_authorization_section.dart';
 
@@ -645,21 +646,32 @@ class _BatchTrackingDetailPageState
                                         .entries) ...<Widget>[
                                   _WarrantyProductTile(
                                     product: entry.value,
-                                    onTap: () => _openSdcRecord(
-                                      publicId:
-                                          entry.value.publicId.trim().isNotEmpty
-                                          ? entry.value.publicId
-                                          : (entry.key <
-                                                    res.certificateIds.length
-                                                ? res.certificateIds[entry.key]
-                                                : ''),
-                                      search: entry.value.serialNumber,
-                                      orgId: warrantyDetail?.sdcOrgId ?? '',
-                                      spaceId: warrantyDetail?.sdcSpaceId ?? '',
-                                      sharedWithOrg: sharedWithOrg,
-                                      recordId: entry.value.id,
-                                      isProductRecord: true,
-                                    ),
+                                    isCertificateLocked: !sharedWithOrg,
+                                    onTap: !sharedWithOrg
+                                        ? null
+                                        : () => _openSdcRecord(
+                                            publicId:
+                                                entry.value.publicId
+                                                    .trim()
+                                                    .isNotEmpty
+                                                ? entry.value.publicId
+                                                : (entry.key <
+                                                          res
+                                                              .certificateIds
+                                                              .length
+                                                      ? res.certificateIds[entry
+                                                            .key]
+                                                      : ''),
+                                            search: entry.value.serialNumber,
+                                            orgId:
+                                                warrantyDetail?.sdcOrgId ?? '',
+                                            spaceId:
+                                                warrantyDetail?.sdcSpaceId ??
+                                                '',
+                                            sharedWithOrg: sharedWithOrg,
+                                            recordId: entry.value.id,
+                                            isProductRecord: true,
+                                          ),
                                   ),
                                   const SizedBox(height: AppSpacing.x2),
                                 ],
@@ -763,11 +775,22 @@ class _BatchTrackingDetailPageState
                                   total: res.totalUsers,
                                   sharedWithOrg: sharedWithOrg,
                                 ),
-                                if (res.isHolderApprovalGated ||
-                                    _batchSummary?.isHolderApprovalGated ==
-                                        true) ...<Widget>[
-                                  const SizedBox(height: AppSpacing.x2),
-                                  const _ProtectedReportsNote(),
+                                if (!isProductBatch &&
+                                    !res.isWarrantyBatch) ...<Widget>[
+                                  const SizedBox(height: AppSpacing.x3),
+                                  CertificateAccessSection(
+                                    batchId: _batchId,
+                                    credentialVisibility:
+                                        res.credentialVisibility,
+                                    batchUsers: res.users,
+                                    onModeChanged: _load,
+                                    collapsible: true,
+                                  ),
+                                ],
+                                if (res.sharedWithOrg &&
+                                    res.hasSdcStatus) ...<Widget>[
+                                  const SizedBox(height: AppSpacing.x3),
+                                  HolderSdcSharingSection(batchId: _batchId),
                                 ],
                                 if (res.rejectedList != null) ...<Widget>[
                                   const SizedBox(height: AppSpacing.x3),
@@ -779,18 +802,6 @@ class _BatchTrackingDetailPageState
                                     onDownload: () => _downloadRejectedList(
                                       res.rejectedList!,
                                     ),
-                                  ),
-                                ],
-                                // Secure Certificate Access is Human-only.
-                                if (!isProductBatch &&
-                                    !res.isWarrantyBatch) ...<Widget>[
-                                  const SizedBox(height: AppSpacing.x3),
-                                  CertificateAccessSection(
-                                    batchId: _batchId,
-                                    credentialVisibility:
-                                        res.credentialVisibility,
-                                    batchUsers: res.users,
-                                    onModeChanged: _load,
                                   ),
                                 ],
                                 const SizedBox(height: AppSpacing.x3),
@@ -811,29 +822,35 @@ class _BatchTrackingDetailPageState
                                     user: entry.value,
                                     batchIsTerminal: hasGeneratedSdc,
                                     isProductRecord: isProductBatch,
-                                    onTap: () {
-                                      final String orgId =
-                                          detail?.sdcOrgId ?? '';
-                                      final String spaceId =
-                                          detail?.sdcSpaceId ?? '';
-                                      final VerificationUser u = entry.value;
-                                      final String searchTerm = isProductBatch
-                                          ? u.productName.trim()
-                                          : u.fullName.trim();
-                                      final String publicId = u.publicId.trim();
-                                      debugPrint(
-                                        '[org-flow] sdc record tap batch=${_batchId.trim()} publicId=$publicId orgId=$orgId spaceId=$spaceId active=1 page=1 pageSize=30 search=$searchTerm',
-                                      );
-                                      _openSdcRecord(
-                                        publicId: publicId,
-                                        orgId: orgId,
-                                        spaceId: spaceId,
-                                        sharedWithOrg: sharedWithOrg,
-                                        search: searchTerm,
-                                        recordId: u.id,
-                                        isProductRecord: isProductBatch,
-                                      );
-                                    },
+                                    isCertificateLocked: !sharedWithOrg,
+                                    onTap: !sharedWithOrg
+                                        ? null
+                                        : () {
+                                            final String orgId =
+                                                detail?.sdcOrgId ?? '';
+                                            final String spaceId =
+                                                detail?.sdcSpaceId ?? '';
+                                            final VerificationUser u =
+                                                entry.value;
+                                            final String searchTerm =
+                                                isProductBatch
+                                                ? u.productName.trim()
+                                                : u.fullName.trim();
+                                            final String publicId = u.publicId
+                                                .trim();
+                                            debugPrint(
+                                              '[org-flow] sdc record tap batch=${_batchId.trim()} publicId=$publicId orgId=$orgId spaceId=$spaceId active=1 page=1 pageSize=30 search=$searchTerm',
+                                            );
+                                            _openSdcRecord(
+                                              publicId: publicId,
+                                              orgId: orgId,
+                                              spaceId: spaceId,
+                                              sharedWithOrg: sharedWithOrg,
+                                              search: searchTerm,
+                                              recordId: u.id,
+                                              isProductRecord: isProductBatch,
+                                            );
+                                          },
                                   ),
                                   const SizedBox(height: AppSpacing.x2),
                                 ],
@@ -1443,7 +1460,8 @@ class _VerificationChrome extends StatelessWidget {
           barColor: style.color,
         ),
         const SizedBox(height: AppSpacing.x3),
-        _NoteCard(status: status, text: note),
+        if (status != _DetailStatus.complete)
+          _NoteCard(status: status, text: note),
         if (!sharedWithOrg) ...<Widget>[
           const SizedBox(height: AppSpacing.x3),
           const _SharingGateBanner(),
@@ -1724,12 +1742,14 @@ class _UserTile extends StatelessWidget {
     required this.user,
     required this.batchIsTerminal,
     required this.isProductRecord,
+    required this.isCertificateLocked,
     this.onTap,
   });
 
   final VerificationUser user;
   final bool batchIsTerminal;
   final bool isProductRecord;
+  final bool isCertificateLocked;
   final VoidCallback? onTap;
 
   @override
@@ -1760,108 +1780,113 @@ class _UserTile extends StatelessWidget {
           ].join(' • ')
         : user.email;
 
-    return TMZCard(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.x3,
-        vertical: AppSpacing.x2,
-      ),
-      onTap: onTap,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: <Widget>[
-          ClipOval(
-            child: Container(
-              width: 36,
-              height: 36,
-              color: const Color(0xFFEAF2FF),
-              child: photoUrl == null
-                  ? Icon(
-                      isProductRecord
-                          ? Icons.inventory_2_rounded
-                          : Icons.person_rounded,
-                      size: 20,
-                      color: AppColors.brandBlue,
-                    )
-                  : Image.network(
-                      photoUrl,
-                      fit: BoxFit.cover,
-                      errorBuilder:
-                          (
-                            BuildContext context,
-                            Object error,
-                            StackTrace? stackTrace,
-                          ) => const Icon(
-                            Icons.image_not_supported_rounded,
-                            size: 20,
-                            color: AppColors.brandBlue,
-                          ),
-                    ),
+    return Opacity(
+      opacity: isCertificateLocked ? 0.52 : 1,
+      child: TMZCard(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.x3,
+          vertical: AppSpacing.x2,
+        ),
+        onTap: onTap,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: <Widget>[
+            ClipOval(
+              child: Container(
+                width: 36,
+                height: 36,
+                color: const Color(0xFFEAF2FF),
+                child: photoUrl == null
+                    ? Icon(
+                        isProductRecord
+                            ? Icons.inventory_2_rounded
+                            : Icons.person_rounded,
+                        size: 20,
+                        color: AppColors.brandBlue,
+                      )
+                    : Image.network(
+                        photoUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder:
+                            (
+                              BuildContext context,
+                              Object error,
+                              StackTrace? stackTrace,
+                            ) => const Icon(
+                              Icons.image_not_supported_rounded,
+                              size: 20,
+                              color: AppColors.brandBlue,
+                            ),
+                      ),
+              ),
             ),
-          ),
-          const SizedBox(width: AppSpacing.x3),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const SizedBox(height: 6),
-                Row(
-                  children: <Widget>[
-                    Flexible(
-                      child: Text(
-                        baseTitle,
-                        textAlign: TextAlign.left,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: 14,
-                          height: 18 / 14,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
+            const SizedBox(width: AppSpacing.x3),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: <Widget>[
+                      Flexible(
+                        child: Text(
+                          baseTitle,
+                          textAlign: TextAlign.left,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 14,
+                            height: 18 / 14,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
                         ),
                       ),
-                    ),
-                    if (serial.isNotEmpty) ...<Widget>[
-                      const SizedBox(width: AppSpacing.x2),
-                      _BatchSerialPill(serial: serial),
+                      if (serial.isNotEmpty) ...<Widget>[
+                        const SizedBox(width: AppSpacing.x2),
+                        _BatchSerialPill(serial: serial),
+                      ],
                     ],
-                  ],
-                ),
-                const SizedBox(height: 1),
-                if (subtitle.trim().isNotEmpty)
-                  Text(
-                    subtitle,
-                    textAlign: TextAlign.left,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 11,
-                      height: 15 / 11,
-                      fontWeight: FontWeight.w400,
-                      color: AppColors.textSecondary,
-                    ),
                   ),
-                const SizedBox(height: 4),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  children: <Widget>[
-                    // Consent is no longer a verification condition, so no
-                    // per-record consent state is shown.
-                    _StatusBadge(label: label, style: style),
-                  ],
-                ),
-              ],
+                  const SizedBox(height: 1),
+                  if (subtitle.trim().isNotEmpty)
+                    Text(
+                      subtitle,
+                      textAlign: TextAlign.left,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 11,
+                        height: 15 / 11,
+                        fontWeight: FontWeight.w400,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.start,
+                    children: <Widget>[
+                      // Consent is no longer a verification condition, so no
+                      // per-record consent state is shown.
+                      _StatusBadge(label: label, style: style),
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: AppSpacing.x2),
-          const Icon(
-            Icons.chevron_right_rounded,
-            color: AppColors.textTertiary,
-          ),
-        ],
+            const SizedBox(width: AppSpacing.x2),
+            Icon(
+              isCertificateLocked
+                  ? Icons.lock_outline_rounded
+                  : Icons.chevron_right_rounded,
+              color: AppColors.textTertiary,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1938,9 +1963,14 @@ class _BatchSerialPill extends StatelessWidget {
 }
 
 class _WarrantyProductTile extends StatelessWidget {
-  const _WarrantyProductTile({required this.product, this.onTap});
+  const _WarrantyProductTile({
+    required this.product,
+    required this.isCertificateLocked,
+    this.onTap,
+  });
 
   final WarrantyBatchProduct product;
+  final bool isCertificateLocked;
   final VoidCallback? onTap;
 
   @override
@@ -1949,35 +1979,38 @@ class _WarrantyProductTile extends StatelessWidget {
       product.warrantyStatus,
     );
 
-    return TMZCard(
-      onTap: onTap,
-      padding: const EdgeInsets.all(AppSpacing.x4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: Text(
-                  product.productName.trim().isEmpty
-                      ? 'Unnamed product'
-                      : product.productName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 16,
-                    height: 22 / 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+    return Opacity(
+      opacity: isCertificateLocked ? 0.52 : 1,
+      child: TMZCard(
+        onTap: onTap,
+        padding: const EdgeInsets.all(AppSpacing.x4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    product.productName.trim().isEmpty
+                        ? 'Unnamed product'
+                        : product.productName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 16,
+                      height: 22 / 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: AppSpacing.x2),
-              _StatusBadge(label: label, style: style),
-            ],
-          ),
-        ],
+                const SizedBox(width: AppSpacing.x2),
+                _StatusBadge(label: label, style: style),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2045,42 +2078,4 @@ class _StatusStyle {
       fg = AppColors.warning;
 
   const _StatusStyle.failed() : bg = AppColors.dangerBg, fg = AppColors.error;
-}
-
-/// §18B: labels batches whose report links need the holder's approval.
-class _ProtectedReportsNote extends StatelessWidget {
-  const _ProtectedReportsNote();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppColors.blueTint,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: const Row(
-        children: <Widget>[
-          Icon(
-            Icons.lock_outline_rounded,
-            size: 16,
-            color: AppColors.brandBlue,
-          ),
-          SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Protected reports: links open only for your organization or '
-              'visitors the holder approves.',
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: AppColors.brandBlue,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }

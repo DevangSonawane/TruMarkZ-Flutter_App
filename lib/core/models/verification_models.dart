@@ -321,9 +321,8 @@ class VerificationUser {
       (consentStatus?.trim().toLowerCase() ?? '') == 'rejected';
 
   /// Parsed [consentDeadline], when the backend sent a usable timestamp.
-  DateTime? get consentDeadlineAt => DateTime.tryParse(
-    (consentDeadline ?? '').trim(),
-  );
+  DateTime? get consentDeadlineAt =>
+      DateTime.tryParse((consentDeadline ?? '').trim());
 
   /// Human-readable label for the consent state.
   String get consentStatusLabel {
@@ -331,9 +330,7 @@ class VerificationUser {
     if (isConsentAccepted) return 'Consent given';
     if (isConsentPending) return 'Awaiting consent';
     if (isConsentRejected) {
-      return consentAutoExpired
-          ? 'Consent expired'
-          : 'Consent declined';
+      return consentAutoExpired ? 'Consent expired' : 'Consent declined';
     }
     return consentStatus!.trim();
   }
@@ -1161,12 +1158,14 @@ class RejectedListInfo {
         ? rejectedRaw
               .whereType<Map>()
               .map(
-                (Map e) =>
-                    RejectedListByTypeItem.fromJson(Map<String, dynamic>.from(e)),
+                (Map e) => RejectedListByTypeItem.fromJson(
+                  Map<String, dynamic>.from(e),
+                ),
               )
               .toList()
         : const <RejectedListByTypeItem>[];
-    final bool available = json['available'] == true ||
+    final bool available =
+        json['available'] == true ||
         json['available']?.toString().trim().toLowerCase() == 'true';
 
     return RejectedListInfo(
@@ -1182,8 +1181,9 @@ class RejectedListInfo {
       ]),
       rejectedByType: rejectedByType,
       viewUrl: (json['view_url'] ?? json['viewUrl'] ?? '').toString().trim(),
-      downloadUrl:
-          (json['download_url'] ?? json['downloadUrl'] ?? '').toString().trim(),
+      downloadUrl: (json['download_url'] ?? json['downloadUrl'] ?? '')
+          .toString()
+          .trim(),
     );
   }
 }
@@ -1279,6 +1279,20 @@ class VerificationBatchDetailResponse {
         status == 'sdc_generated';
   }
 
+  /// The holder-sharing API is available once the batch reports any SDC
+  /// status. Generation may still be incomplete, in which case the API marks
+  /// individual rows as not generated instead of the app guessing locally.
+  bool get hasSdcStatus {
+    final dynamic sdc = verificationProgress['sdc'];
+    final Map<String, dynamic> nested = sdc is Map
+        ? Map<String, dynamic>.from(sdc)
+        : <String, dynamic>{};
+    return _readFirstString(
+      <String, dynamic>{...verificationProgress, ...nested},
+      const <String>['sdc_status', 'sdcStatus', 'status'],
+    ).isNotEmpty;
+  }
+
   List<String> get sdcCertificateIds {
     final Set<String> ids = <String>{};
     void addFrom(dynamic raw) {
@@ -1318,9 +1332,7 @@ class VerificationBatchDetailResponse {
   }
 
   /// Returns a copy with a different set of users.
-  VerificationBatchDetailResponse copyWith({
-    List<VerificationUser>? users,
-  }) {
+  VerificationBatchDetailResponse copyWith({List<VerificationUser>? users}) {
     return VerificationBatchDetailResponse(
       batchId: batchId,
       batchName: batchName,

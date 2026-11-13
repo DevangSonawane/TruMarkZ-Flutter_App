@@ -15,6 +15,7 @@ class ApiException implements Exception {
     this.errors = const <String>[],
     this.errorId,
     this.detail,
+    this.retryAfter,
   });
 
   final int? statusCode;
@@ -32,6 +33,9 @@ class ApiException implements Exception {
 
   /// Structured backend detail, used when errors belong to individual rows.
   final Map<String, dynamic>? detail;
+
+  /// Server-directed wait time for a rate-limited request, when provided.
+  final Duration? retryAfter;
 
   /// True for the schema-selection 400s (unknown or ambiguous
   /// `schema_name`): the cached schema list is stale and should be re-fetched.
@@ -691,7 +695,18 @@ class ApiClient {
       detail: body is Map && body['detail'] is Map
           ? Map<String, dynamic>.from(body['detail'] as Map)
           : null,
+      retryAfter: _extractRetryAfter(e),
     );
+  }
+
+  Duration? _extractRetryAfter(DioException err) {
+    final String raw = err.response?.headers.value('retry-after')?.trim() ?? '';
+    final int? seconds = int.tryParse(raw);
+    if (seconds != null && seconds >= 0) return Duration(seconds: seconds);
+    final DateTime? until = DateTime.tryParse(raw);
+    if (until == null) return null;
+    final Duration remaining = until.toLocal().difference(DateTime.now());
+    return remaining.isNegative ? Duration.zero : remaining;
   }
 
   List<String> _extractErrorList(DioException err) {
