@@ -31,7 +31,9 @@ class SchemaConfig {
     this.outputMapSources = const <String, dynamic>{},
     this.dhiwaySchema,
     this.sampleRecord,
-  });
+    bool? sampleRecordStored,
+    this.newerVersionId,
+  }) : sampleRecordStored = sampleRecordStored ?? sampleRecord != null;
 
   final String id;
   final String orgId;
@@ -67,6 +69,14 @@ class SchemaConfig {
   /// The sample record this version was built from, when the backend
   /// returns it (`sample_record`).
   final Map<String, dynamic>? sampleRecord;
+
+  /// `sample_record_stored`: false for schemas saved before samples were
+  /// kept — the user has to paste the sample again.
+  final bool sampleRecordStored;
+
+  /// `newer_version_id`: set when this version was replaced; only the newest
+  /// version can be saved, so the editor loads that id instead.
+  final String? newerVersionId;
 
   /// `is_default` is read-only in the app: defaults are chosen in Dhiway
   /// Spaces, never through the schema-config API.
@@ -137,6 +147,10 @@ class SchemaConfig {
           : const <String, dynamic>{},
       dhiwaySchema: _jsonObject(json['dhiway_schema']),
       sampleRecord: _jsonObject(json['sample_record']),
+      sampleRecordStored: json['sample_record_stored'] is bool
+          ? json['sample_record_stored'] as bool
+          : null,
+      newerVersionId: _nullableString(json['newer_version_id']),
     );
   }
 
@@ -169,6 +183,8 @@ class SchemaConfig {
     outputMapSources: outputMapSources,
     dhiwaySchema: dhiwaySchema,
     sampleRecord: sampleRecord,
+    sampleRecordStored: sampleRecordStored,
+    newerVersionId: newerVersionId,
   );
 
   /// True when this config registers the given Dhiway space/schema pair.
@@ -258,6 +274,21 @@ class SchemaLocalField {
   /// Object keys as written; `null` means "each array item".
   final List<String?> path;
   final String? description;
+
+  SchemaLocalField copyWith({
+    bool? required,
+    List<String>? aliases,
+    String? description,
+    bool clearDescription = false,
+  }) => SchemaLocalField(
+    name: name,
+    type: type,
+    required: required ?? this.required,
+    nullable: nullable,
+    aliases: aliases ?? this.aliases,
+    path: path,
+    description: clearDescription ? null : (description ?? this.description),
+  );
 
   factory SchemaLocalField.fromJson(Map<String, dynamic> json) {
     final dynamic aliasesRaw = json['aliases'];

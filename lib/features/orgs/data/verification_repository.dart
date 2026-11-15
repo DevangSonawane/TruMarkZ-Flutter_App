@@ -446,6 +446,42 @@ class VerificationRepository {
         .toList();
   }
 
+  /// One configuration with its saved `sample_record`
+  /// (`GET …/schema-configs/{config_id}`). 404 when it doesn't exist or
+  /// belongs to another organization.
+  Future<SchemaConfig> getSchemaConfig({
+    required String orgId,
+    required String configId,
+  }) async {
+    final dynamic res = await _api.verificationGetAny(
+      '${_schemaConfigsPath(orgId)}/${Uri.encodeComponent(configId.trim())}',
+    );
+    final dynamic raw = res is Map && res['config'] is Map
+        ? res['config']
+        : res;
+    return SchemaConfig.fromJson(
+      raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{},
+    );
+  }
+
+  /// Loads [configId] and follows `newer_version_id` to the newest version,
+  /// the only one that can be saved.
+  Future<SchemaConfig> getLatestSchemaConfig({
+    required String orgId,
+    required String configId,
+  }) async {
+    SchemaConfig config = await getSchemaConfig(
+      orgId: orgId,
+      configId: configId,
+    );
+    for (int hop = 0; hop < 10; hop++) {
+      final String? next = config.newerVersionId;
+      if (next == null || next == config.id) break;
+      config = await getSchemaConfig(orgId: orgId, configId: next);
+    }
+    return config;
+  }
+
   /// [sampleRecord] is the user's pasted JSON record, sent verbatim. Never
   /// pre-fill [inputMap] by guessing meaning; send only explicit choices.
   Future<SchemaConfigSaveResponse> createSchemaConfig({
@@ -493,6 +529,7 @@ class VerificationRepository {
     required String spaceId,
     required String label,
     Map<String, dynamic>? sampleRecord,
+    bool clearSampleRecord = false,
     Map<String, dynamic>? dhiwaySchema,
     bool clearDhiwaySchema = false,
     List<SchemaLocalField>? localFields,
@@ -508,6 +545,7 @@ class VerificationRepository {
         spaceId: spaceId,
         label: label,
         sampleRecord: sampleRecord,
+        clearSampleRecord: clearSampleRecord,
         dhiwaySchema: dhiwaySchema,
         clearDhiwaySchema: clearDhiwaySchema,
         localFields: localFields,
@@ -571,6 +609,7 @@ class VerificationRepository {
     required String spaceId,
     required String label,
     Map<String, dynamic>? sampleRecord,
+    bool clearSampleRecord = false,
     Map<String, dynamic>? dhiwaySchema,
     bool clearDhiwaySchema = false,
     List<SchemaLocalField>? localFields,
@@ -585,7 +624,12 @@ class VerificationRepository {
       'space_id': spaceId.trim(),
       'label': label.trim(),
       // `is_default` is never sent: defaults are managed in Dhiway Spaces.
-      'sample_record': ?sampleRecord,
+      // Omitted sample_record keeps the saved one; only an explicit removal
+      // sends clear_sample_record.
+      if (clearSampleRecord)
+        'clear_sample_record': true
+      else
+        'sample_record': ?sampleRecord,
       // Omitted dhiway_schema keeps the saved one; only an explicit removal
       // sends clear_dhiway_schema.
       if (clearDhiwaySchema)

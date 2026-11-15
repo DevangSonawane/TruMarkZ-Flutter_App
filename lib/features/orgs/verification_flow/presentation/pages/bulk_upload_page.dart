@@ -320,11 +320,21 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
     );
   }
 
-  /// The organization's default Human schema (managed only in Settings →
-  /// Custom Schemas). Batches omit `schema_name`, so the backend applies this
-  /// default; it's used here for column matching and template columns.
+  /// Schema picked in the "Data schema" selector; null = organization
+  /// default (`schema_name` omitted, so the backend applies it).
+  String? _schemaLabel;
+
+  /// The Human schema this batch will use (picked, else the organization
+  /// default); used for column matching and template columns.
   SchemaConfig? get _schemaConfig =>
-      SchemaConfigSelector.effectiveConfig(ref, 'human', null);
+      SchemaConfigSelector.effectiveConfig(ref, 'human', _schemaLabel);
+
+  void _onSchemaChanged(String? label) {
+    setState(() {
+      _schemaLabel = label;
+      _reparsePickedFile();
+    });
+  }
 
   /// Per-row email check. With a schema whose email column this page can't
   /// recognise, the server makes the final check (same as the web app).
@@ -2274,9 +2284,7 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
     // Match columns against the schema as it stands now (the org default may
     // have loaded after the file was picked).
     setState(_reparsePickedFile);
-    if (_emailRequired &&
-        !_pickedFileHasEmailColumn &&
-        _schemaConfig == null) {
+    if (_emailRequired && !_pickedFileHasEmailColumn && _schemaConfig == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -2287,9 +2295,7 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
       );
       return;
     }
-    if (_phoneRequired &&
-        !_pickedFileHasPhoneColumn &&
-        _schemaConfig == null) {
+    if (_phoneRequired && !_pickedFileHasPhoneColumn && _schemaConfig == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -2323,6 +2329,7 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
       );
       final BulkUploadResponse res = await repo.bulkUpload(
         batchName: _batchNameController.text.trim(),
+        schemaName: _schemaLabel,
         industryType: _industry.trim().isNotEmpty ? _industry.trim() : null,
         verificationTypes: _verificationTypesCsv().isNotEmpty
             ? _verificationTypesCsv()
@@ -2377,9 +2384,15 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
       await context.push(paymentUri.toString(), extra: confirmAction);
     } on ApiException catch (e) {
       if (!mounted) return;
+      final String? stale = SchemaConfigSelector.handleStaleSelection(
+        ref,
+        'human',
+        e,
+        _onSchemaChanged,
+      );
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(e.message)));
+      ).showSnackBar(SnackBar(content: Text(stale ?? e.message)));
     } on DioException catch (e) {
       if (!mounted) return;
       debugPrint(
@@ -2685,6 +2698,7 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
       );
       final BulkUploadResponse res = await repo.createHumanBatch(
         batchName: _batchNameController.text.trim(),
+        schemaName: _schemaLabel,
         users: reviewedUsers.map(_userPayloadFromDraft).toList(),
       );
       final Map<int, String> userIdsByIndex = <int, String>{};
@@ -2748,9 +2762,15 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
       context.push(uri.toString());
     } on ApiException catch (e) {
       if (!mounted) return;
+      final String? stale = SchemaConfigSelector.handleStaleSelection(
+        ref,
+        'human',
+        e,
+        _onSchemaChanged,
+      );
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(e.message)));
+      ).showSnackBar(SnackBar(content: Text(stale ?? e.message)));
     } on DioException catch (e) {
       if (!mounted) return;
       debugPrint(
@@ -3184,6 +3204,16 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
                                         height: 16 / 11,
                                         color: const Color(0xFF94A3B8),
                                       ),
+                                    ),
+                                    SizedBox(height: s(16)),
+                                    // Used for the template columns and sent
+                                    // as `schema_name` on batch creation.
+                                    SchemaConfigSelector(
+                                      spaceType: 'human',
+                                      value: _schemaLabel,
+                                      enabled: !_isUploading,
+                                      padding: EdgeInsets.zero,
+                                      onChanged: _onSchemaChanged,
                                     ),
                                     SizedBox(height: s(26)),
                                     Row(

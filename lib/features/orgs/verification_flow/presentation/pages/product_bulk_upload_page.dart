@@ -61,12 +61,16 @@ class _ProductBulkUploadPageState extends ConsumerState<ProductBulkUploadPage> {
   bool _creating = false;
   String get _schemaSpaceType => _mode == 'warranty' ? 'warranty' : 'product';
 
-  /// Default schema from Settings → Custom Schemas, for template columns.
-  /// Batches omit `schema_name`, so the backend applies the same default.
+  /// Schema picked in the "Data schema" selector; null = organization
+  /// default (`schema_name` omitted, so the backend applies it).
+  String? _schemaLabel;
+
+  /// The schema this batch will use (picked or default), for template
+  /// columns and column matching.
   String? get _defaultSchemaLabel => SchemaConfigSelector.effectiveConfig(
     ref,
     _schemaSpaceType,
-    null,
+    _schemaLabel,
   )?.label;
   List<String> _savedTemplateHeaders = <String>[];
   String get _resolvedBatchName {
@@ -431,7 +435,7 @@ class _ProductBulkUploadPageState extends ConsumerState<ProductBulkUploadPage> {
     final SchemaConfig? config = SchemaConfigSelector.effectiveConfig(
       ref,
       _schemaSpaceType,
-      null,
+      _schemaLabel,
     );
     return withSchemaColumns(
           <String, int>{semantic: -1},
@@ -752,6 +756,7 @@ class _ProductBulkUploadPageState extends ConsumerState<ProductBulkUploadPage> {
               documents: _buildWarrantyDocuments(),
               fileBytes: pickedFile.bytes,
               fileName: pickedFile.name,
+              schemaName: _schemaLabel,
             )
           : await repo.bulkUploadProducts(
               batchName: _resolvedBatchName,
@@ -760,6 +765,7 @@ class _ProductBulkUploadPageState extends ConsumerState<ProductBulkUploadPage> {
               verificationTypes: _resolvedVerificationTypesCsv(),
               fileBytes: pickedFile.bytes,
               fileName: pickedFile.name,
+              schemaName: _schemaLabel,
             );
       await ref
           .read(batchNameStoreProvider.notifier)
@@ -789,9 +795,15 @@ class _ProductBulkUploadPageState extends ConsumerState<ProductBulkUploadPage> {
       context.go(uri.toString(), extra: res);
     } on ApiException catch (e) {
       if (!mounted) return;
+      final String? stale = SchemaConfigSelector.handleStaleSelection(
+        ref,
+        _schemaSpaceType,
+        e,
+        (String? v) => setState(() => _schemaLabel = v),
+      );
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(e.message)));
+      ).showSnackBar(SnackBar(content: Text(stale ?? e.message)));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1023,6 +1035,17 @@ class _ProductBulkUploadPageState extends ConsumerState<ProductBulkUploadPage> {
                                         height: 16 / 11,
                                         color: const Color(0xFF94A3B8),
                                       ),
+                                    ),
+                                    SizedBox(height: s(16)),
+                                    // Used for the template columns and sent
+                                    // as `schema_name` on batch creation.
+                                    SchemaConfigSelector(
+                                      spaceType: _schemaSpaceType,
+                                      value: _schemaLabel,
+                                      enabled: !_creating,
+                                      padding: EdgeInsets.zero,
+                                      onChanged: (String? v) =>
+                                          setState(() => _schemaLabel = v),
                                     ),
                                     if (_checks.isNotEmpty) ...<Widget>[
                                       SizedBox(height: s(16)),

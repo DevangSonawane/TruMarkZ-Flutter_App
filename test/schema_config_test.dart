@@ -71,21 +71,54 @@ class _FakeApi extends ApiClient {
   }
 }
 
+/// Serves `GET …/schema-configs/{id}` from a map.
+class _GetApi extends _FakeApi {
+  _GetApi(this.byId);
+
+  final Map<String, Map<String, dynamic>> byId;
+  final List<String> paths = <String>[];
+
+  @override
+  Future<dynamic> verificationGetAny(
+    String path, {
+    Map<String, dynamic>? queryParameters,
+  }) async {
+    paths.add(path);
+    return byId[path.split('/').last];
+  }
+}
+
 /// Records editor calls instead of hitting the network.
 class _FakeRepo extends VerificationRepository {
   _FakeRepo() : super(_FakeApi());
 
   final List<Map<String, Object?>> calls = <Map<String, Object?>>[];
+  final List<String> gets = <String>[];
   ApiException? failWith;
   List<String> warnings = const <String>[];
+  List<Map<String, dynamic>> warningDetails = const <Map<String, dynamic>>[];
+
+  /// What `GET …/schema-configs/{id}` returns, keyed by id.
+  final Map<String, Map<String, dynamic>> stored =
+      <String, Map<String, dynamic>>{};
 
   Future<SchemaConfigSaveResponse> _respond(Map<String, Object?> call) async {
     calls.add(call);
     if (failWith != null) throw failWith!;
     return SchemaConfigSaveResponse.fromJson(<String, dynamic>{
-      'config': _configJson(),
+      'config': _configJson(id: 'cfg-new'),
       'warnings': warnings,
+      'warning_details': warningDetails,
     });
+  }
+
+  @override
+  Future<SchemaConfig> getSchemaConfig({
+    required String orgId,
+    required String configId,
+  }) async {
+    gets.add(configId);
+    return SchemaConfig.fromJson(stored[configId] ?? _configJson(id: configId));
   }
 
   @override
@@ -109,6 +142,7 @@ class _FakeRepo extends VerificationRepository {
     'sample': sampleRecord,
     'dhiway': dhiwaySchema,
     'clear': clearDhiwaySchema,
+    'inputMap': inputMap,
   });
 
   @override
@@ -121,6 +155,7 @@ class _FakeRepo extends VerificationRepository {
     required String spaceId,
     required String label,
     Map<String, dynamic>? sampleRecord,
+    bool clearSampleRecord = false,
     Map<String, dynamic>? dhiwaySchema,
     bool clearDhiwaySchema = false,
     List<SchemaLocalField>? localFields,
@@ -133,8 +168,10 @@ class _FakeRepo extends VerificationRepository {
     'spaceId': spaceId,
     'label': label,
     'sample': sampleRecord,
+    'clearSample': clearSampleRecord,
     'dhiway': dhiwaySchema,
     'clear': clearDhiwaySchema,
+    'localFields': localFields,
     'inputMap': inputMap,
     'outputMap': outputMap,
   });
@@ -174,9 +211,9 @@ Future<void> _pumpEditor(
   await tester.pumpAndSettle();
 }
 
-Finder _codeBox(int index) => find
-    .byWidgetPredicate((Widget w) => w is TextField && (w.maxLines ?? 1) > 1)
-    .at(index);
+Finder get _codeBoxes => find.byWidgetPredicate(
+  (Widget w) => w is TextField && (w.maxLines ?? 1) > 1,
+);
 
 void main() {
   group('SchemaConfig.fromJson', () {
@@ -314,146 +351,356 @@ void main() {
     );
   });
 
+  group('Single-schema GET', () {
+    test('reads sample_record_stored and newer_version_id', () {
+      final SchemaConfig legacy = SchemaConfig.fromJson(<String, dynamic>{
+        ..._configJson(),
+        'sample_record': null,
+        'sample_record_stored': false,
+        'newer_version_id': 'cfg-2',
+      });
+      expect(legacy.sampleRecordStored, isFalse);
+      expect(legacy.newerVersionId, 'cfg-2');
+      final SchemaConfig fresh = SchemaConfig.fromJson(
+        _configJson(sampleRecord: <String, dynamic>{'colour': ''}),
+      );
+      expect(fresh.sampleRecordStored, isTrue);
+      expect(fresh.newerVersionId, isNull);
+    });
+
+    test('getLatestSchemaConfig follows newer_version_id', () async {
+      final _GetApi api = _GetApi(<String, Map<String, dynamic>>{
+        'cfg-1': <String, dynamic>{
+          ..._configJson(id: 'cfg-1'),
+          'newer_version_id': 'cfg-2',
+        },
+        'cfg-2': _configJson(
+          id: 'cfg-2',
+          sampleRecord: <String, dynamic>{'colour': ''},
+        ),
+      });
+      final SchemaConfig latest = await VerificationRepository(
+        api,
+      ).getLatestSchemaConfig(orgId: 'org-1', configId: 'cfg-1');
+      expect(latest.id, 'cfg-2');
+      expect(api.paths, <String>[
+        '/auth/organizations/org-1/schema-configs/cfg-1',
+        '/auth/organizations/org-1/schema-configs/cfg-2',
+      ]);
+    });
+
+    test('version clear_sample_record replaces sample_record', () async {
+      final _FakeApi api = _FakeApi();
+      await VerificationRepository(api).createSchemaConfigVersion(
+        orgId: 'org-1',
+        configId: 'cfg-1',
+        spaceType: 'product',
+        schemaVariant: '',
+        schemaId: 's',
+        spaceId: 'p',
+        label: 'L',
+        sampleRecord: <String, dynamic>{'ignored': true},
+        clearSampleRecord: true,
+      );
+      final Map<String, dynamic> body =
+          api.posts.single.$2! as Map<String, dynamic>;
+      expect(body['clear_sample_record'], isTrue);
+      expect(body.containsKey('sample_record'), isFalse);
+      expect(body.containsKey('local_fields'), isFalse);
+      expect(body.containsKey('input_map'), isFalse);
+      expect(body.containsKey('output_map'), isFalse);
+    });
+  });
+
   group('SchemaConfigEditorPage', () {
-    final SchemaConfig saved = SchemaConfig.fromJson(
-      _configJson(
-        isDefault: true,
-        dhiwaySchema: <String, dynamic>{'title': 'Org badge v2'},
-        sampleRecord: <String, dynamic>{'name': 'Asha'},
-        inputMap: <String, dynamic>{'full_name': 'name', 'legacy_key': 'emp'},
-      ),
+    final SchemaConfig listCopy = SchemaConfig.fromJson(
+      _configJson(isDefault: true),
+    );
+    Map<String, dynamic> savedJson({String id = 'cfg-1'}) => _configJson(
+      id: id,
+      isDefault: true,
+      dhiwaySchema: <String, dynamic>{'title': 'Org badge v2'},
+      sampleRecord: <String, dynamic>{'name': 'Asha'},
+      inputMap: <String, dynamic>{'full_name': 'name', 'legacy_key': 'emp'},
     );
 
-    testWidgets('edit prefills saved values and has no default checkbox', (
+    testWidgets('edit loads the saved sample with GET', (
       WidgetTester tester,
     ) async {
+      final _FakeRepo repo = _FakeRepo()..stored['cfg-1'] = savedJson();
       await _pumpEditor(
         tester,
-        _FakeRepo(),
-        SchemaConfigEditorArgs(existing: saved),
+        repo,
+        SchemaConfigEditorArgs(existing: listCopy),
       );
+      expect(repo.gets, <String>['cfg-1']);
       expect(find.text('Staff'), findsOneWidget);
       expect(find.text('schema-abc'), findsOneWidget);
       expect(find.text('space-xyz'), findsOneWidget);
-      expect(
-        find.textContaining('"title": "Org badge v2"'),
-        findsOneWidget,
-      );
       expect(find.textContaining('"name": "Asha"'), findsOneWidget);
-      expect(find.text('Use as default'), findsNothing);
-      // Read-only default status.
+      // Dhiway schema is read-only, not in an editor.
+      expect(find.text('Verified against the Dhiway schema'), findsOneWidget);
+      expect(_codeBoxes, findsOneWidget);
       final Switch sw = tester.widget<Switch>(find.byType(Switch).first);
       expect(sw.value, isTrue);
       expect(sw.onChanged, isNull);
-      expect(find.textContaining('Dhiway Spaces'), findsWidgets);
     });
 
-    testWidgets('unchanged edit preserves JSON, IDs and unknown mappings', (
+    testWidgets('edit follows newer_version_id before prefilling', (
       WidgetTester tester,
     ) async {
-      final _FakeRepo repo = _FakeRepo();
-      await _pumpEditor(tester, repo, SchemaConfigEditorArgs(existing: saved));
+      final _FakeRepo repo = _FakeRepo()
+        ..stored['cfg-1'] = <String, dynamic>{
+          ..._configJson(id: 'cfg-1'),
+          'newer_version_id': 'cfg-2',
+        }
+        ..stored['cfg-2'] = savedJson(id: 'cfg-2');
+      await _pumpEditor(
+        tester,
+        repo,
+        SchemaConfigEditorArgs(existing: listCopy),
+      );
+      expect(repo.gets, <String>['cfg-1', 'cfg-2']);
+      await tester.tap(find.text('Save new version'));
+      await tester.pumpAndSettle();
+      expect(repo.calls.single['configId'], 'cfg-2');
+    });
+
+    testWidgets('not-stored sample shows paste-again message', (
+      WidgetTester tester,
+    ) async {
+      final _FakeRepo repo = _FakeRepo()
+        ..stored['cfg-1'] = <String, dynamic>{
+          ..._configJson(),
+          'sample_record': null,
+          'sample_record_stored': false,
+        };
+      await _pumpEditor(
+        tester,
+        repo,
+        SchemaConfigEditorArgs(existing: listCopy),
+      );
+      expect(
+        find.textContaining('original sample JSON wasn\'t saved'),
+        findsOneWidget,
+      );
+      expect(tester.widget<TextField>(_codeBoxes).controller!.text, isEmpty);
+    });
+
+    testWidgets('unchanged edit sends nothing the backend keeps', (
+      WidgetTester tester,
+    ) async {
+      final _FakeRepo repo = _FakeRepo()..stored['cfg-1'] = savedJson();
+      await _pumpEditor(
+        tester,
+        repo,
+        SchemaConfigEditorArgs(existing: listCopy),
+      );
       await tester.tap(find.text('Save new version'));
       await tester.pumpAndSettle();
       final Map<String, Object?> call = repo.calls.single;
       expect(call['kind'], 'version');
+      expect(call['sample'], isNull);
+      expect(call['clearSample'], isFalse);
       expect(call['dhiway'], isNull);
       expect(call['clear'], isFalse);
-      expect(call['sample'], isNull);
+      expect(call['localFields'], isNull);
+      expect(call['inputMap'], isNull);
+      expect(call['outputMap'], isNull);
       expect(call['schemaId'], 'schema-abc');
-      expect(call['spaceId'], 'space-xyz');
-      expect(call['inputMap'], <String, dynamic>{
-        'full_name': 'name',
-        'legacy_key': 'emp',
-      });
-      expect(call['outputMap'], <String, dynamic>{'emp': 'employee_id'});
-      expect(find.text('list'), findsOneWidget);
-    });
-
-    testWidgets('blank Dhiway box preserves the saved schema', (
-      WidgetTester tester,
-    ) async {
-      final _FakeRepo repo = _FakeRepo();
-      await _pumpEditor(tester, repo, SchemaConfigEditorArgs(existing: saved));
-      await tester.enterText(_codeBox(1), '');
-      await tester.tap(find.text('Save new version'));
-      await tester.pumpAndSettle();
-      expect(repo.calls.single['dhiway'], isNull);
-      expect(repo.calls.single['clear'], isFalse);
-    });
-
-    testWidgets('edited Dhiway JSON is sent; invalid JSON blocks save', (
-      WidgetTester tester,
-    ) async {
-      final _FakeRepo repo = _FakeRepo();
-      await _pumpEditor(tester, repo, SchemaConfigEditorArgs(existing: saved));
-      await tester.enterText(_codeBox(1), '{"title": ');
-      await tester.tap(find.text('Save new version'));
-      await tester.pumpAndSettle();
-      expect(repo.calls, isEmpty);
-      expect(find.textContaining('isn\'t valid JSON'), findsOneWidget);
-
-      await tester.enterText(_codeBox(1), '{"title": "v3"}');
-      await tester.tap(find.text('Save new version'));
-      await tester.pumpAndSettle();
-      expect(repo.calls.single['dhiway'], <String, dynamic>{'title': 'v3'});
-      expect(repo.calls.single['clear'], isFalse);
-    });
-
-    testWidgets('Remove sends clear_dhiway_schema; Undo restores', (
-      WidgetTester tester,
-    ) async {
-      final _FakeRepo repo = _FakeRepo();
-      await _pumpEditor(tester, repo, SchemaConfigEditorArgs(existing: saved));
-      await tester.tap(find.text('Remove'));
-      await tester.pump();
-      await tester.tap(find.text('Undo remove'));
-      await tester.pump();
-      expect(
-        find.textContaining('"title": "Org badge v2"'),
-        findsOneWidget,
-      );
-      await tester.tap(find.text('Remove'));
-      await tester.pump();
-      await tester.tap(find.text('Save new version'));
-      await tester.pumpAndSettle();
-      expect(repo.calls.single['clear'], isTrue);
-      expect(repo.calls.single['dhiway'], isNull);
-    });
-
-    testWidgets('version 403 shows managed message; 409 shows conflict', (
-      WidgetTester tester,
-    ) async {
-      final _FakeRepo repo = _FakeRepo()
-        ..failWith = const ApiException(statusCode: 403, message: 'Forbidden');
-      await _pumpEditor(tester, repo, SchemaConfigEditorArgs(existing: saved));
-      await tester.tap(find.text('Save new version'));
-      await tester.pumpAndSettle();
-      expect(find.text('Couldn\'t save the new version'), findsOneWidget);
-      expect(find.textContaining('managed by TruMarkZ'), findsOneWidget);
-
-      repo.failWith = const ApiException(
-        statusCode: 409,
-        message: 'Version is stale',
-      );
-      await tester.tap(find.text('Save new version'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('changed somewhere else'), findsOneWidget);
-      expect(find.textContaining('Version is stale'), findsOneWidget);
-    });
-
-    testWidgets('warnings keep the page open and do not save twice', (
-      WidgetTester tester,
-    ) async {
-      final _FakeRepo repo = _FakeRepo()..warnings = <String>['Unmapped: x'];
-      await _pumpEditor(tester, repo, SchemaConfigEditorArgs(existing: saved));
-      await tester.tap(find.text('Save new version'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Unmapped: x'), findsOneWidget);
+      // Reloaded with the new config id, and the result is shown.
+      expect(repo.gets.last, 'cfg-new');
+      expect(find.textContaining('New version saved'), findsOneWidget);
+      expect(find.text('employee_id'), findsOneWidget);
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
       expect(repo.calls, hasLength(1));
       expect(find.text('list'), findsOneWidget);
+    });
+
+    testWidgets('edited sample is sent; invalid or array JSON blocks save', (
+      WidgetTester tester,
+    ) async {
+      final _FakeRepo repo = _FakeRepo()..stored['cfg-1'] = savedJson();
+      await _pumpEditor(
+        tester,
+        repo,
+        SchemaConfigEditorArgs(existing: listCopy),
+      );
+      await tester.enterText(_codeBoxes, '{"name": ');
+      await tester.tap(find.text('Save new version'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('isn\'t valid JSON'), findsOneWidget);
+      await tester.enterText(_codeBoxes, '[{"name": "A"}]');
+      await tester.tap(find.text('Save new version'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('not an array'), findsOneWidget);
+      expect(repo.calls, isEmpty);
+
+      await tester.enterText(_codeBoxes, '{"name": "B", "colour": ""}');
+      await tester.tap(find.text('Save new version'));
+      await tester.pumpAndSettle();
+      expect(repo.calls.single['sample'], <String, dynamic>{
+        'name': 'B',
+        'colour': '',
+      });
+    });
+
+    testWidgets('Remove saved sends clear_sample_record', (
+      WidgetTester tester,
+    ) async {
+      final _FakeRepo repo = _FakeRepo()..stored['cfg-1'] = savedJson();
+      await _pumpEditor(
+        tester,
+        repo,
+        SchemaConfigEditorArgs(existing: listCopy),
+      );
+      await tester.tap(find.text('Remove saved'));
+      await tester.pump();
+      await tester.tap(find.text('Save new version'));
+      await tester.pumpAndSettle();
+      expect(repo.calls.single['clearSample'], isTrue);
+      expect(repo.calls.single['sample'], isNull);
+    });
+
+    testWidgets('advanced field edits send local_fields', (
+      WidgetTester tester,
+    ) async {
+      final _FakeRepo repo = _FakeRepo()..stored['cfg-1'] = savedJson();
+      await _pumpEditor(
+        tester,
+        repo,
+        SchemaConfigEditorArgs(existing: listCopy),
+      );
+      await tester.tap(find.text('Advanced settings'));
+      await tester.tap(find.byType(Switch).last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'e.g. Color, Shade'),
+        'Emp ID, Staff No',
+      );
+      await tester.tap(find.text('Save new version'));
+      await tester.pumpAndSettle();
+      final List<SchemaLocalField> fields =
+          repo.calls.single['localFields']! as List<SchemaLocalField>;
+      expect(fields.single.name, 'employee_id');
+      expect(fields.single.aliases, <String>['Emp ID', 'Staff No']);
+    });
+
+    testWidgets('output_map edits are sent; TruMarkZ targets are blocked', (
+      WidgetTester tester,
+    ) async {
+      final _FakeRepo repo = _FakeRepo()..stored['cfg-1'] = savedJson();
+      await _pumpEditor(
+        tester,
+        repo,
+        SchemaConfigEditorArgs(existing: listCopy),
+      );
+      // Default (read-only) switch first, then Advanced settings.
+      await tester.tap(find.byType(Switch).at(1));
+      await tester.pumpAndSettle();
+      // Saved row: emp -> employee_id.
+      expect(find.text('employee_id'), findsWidgets);
+      await tester.tap(find.text('Add mapping'));
+      await tester.pumpAndSettle();
+      final Finder fieldBoxes = find.widgetWithText(TextField, 'colour');
+      final Finder targetBoxes = find.widgetWithText(TextField, 'color');
+      await tester.enterText(fieldBoxes.last, 'shade');
+      await tester.enterText(targetBoxes.last, 'product_image');
+      await tester.tap(find.text('Save new version'));
+      await tester.pumpAndSettle();
+      expect(repo.calls, isEmpty);
+      expect(find.textContaining('TruMarkZ fills itself;'), findsOneWidget);
+
+      await tester.enterText(targetBoxes.last, 'colour_name');
+      await tester.tap(find.text('Save new version'));
+      await tester.pumpAndSettle();
+      expect(repo.calls.single['outputMap'], <String, String>{
+        'emp': 'employee_id',
+        'shade': 'colour_name',
+      });
+    });
+
+    testWidgets('SuperAdmin schema opens read-only with the 403 message', (
+      WidgetTester tester,
+    ) async {
+      final _FakeRepo repo = _FakeRepo()
+        ..stored['cfg-1'] = <String, dynamic>{
+          ...savedJson(),
+          'created_by_role': 'super_admin',
+        };
+      await _pumpEditor(
+        tester,
+        repo,
+        SchemaConfigEditorArgs(existing: listCopy),
+      );
+      expect(find.text('Managed by TruMarkZ'), findsOneWidget);
+      expect(
+        find.textContaining('Only a SuperAdmin can change this schema'),
+        findsOneWidget,
+      );
+      expect(find.text('Save new version'), findsNothing);
+      await tester.tap(find.text('Back to schemas'));
+      await tester.pumpAndSettle();
+      expect(repo.calls, isEmpty);
+      expect(find.text('list'), findsOneWidget);
+    });
+
+    testWidgets('version 403 is SuperAdmin-only; 409 offers newest version', (
+      WidgetTester tester,
+    ) async {
+      final _FakeRepo repo = _FakeRepo()
+        ..stored['cfg-1'] = savedJson()
+        ..failWith = const ApiException(statusCode: 403, message: 'Forbidden');
+      await _pumpEditor(
+        tester,
+        repo,
+        SchemaConfigEditorArgs(existing: listCopy),
+      );
+      await tester.tap(find.text('Save new version'));
+      await tester.pumpAndSettle();
+      expect(find.text('Couldn\'t save the new version'), findsOneWidget);
+      expect(
+        find.textContaining('Only a SuperAdmin can change this schema'),
+        findsOneWidget,
+      );
+
+      repo.failWith = const ApiException(
+        statusCode: 409,
+        message: 'This is not the newest version',
+      );
+      await tester.tap(find.text('Save new version'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('isn\'t the newest version'), findsOneWidget);
+      expect(find.text('Load newest version'), findsOneWidget);
+    });
+
+    testWidgets('warning_details are shown by severity after save', (
+      WidgetTester tester,
+    ) async {
+      final _FakeRepo repo = _FakeRepo()
+        ..warnings = <String>['plain warning text']
+        ..warningDetails = <Map<String, dynamic>>[
+          <String, dynamic>{
+            'code': 'SAMPLE_FIELDS_SENT_UNVERIFIED',
+            'severity': 'warning',
+            'fields': <String>['colour'],
+            'message': 'Sent unverified',
+          },
+        ];
+      await _pumpEditor(tester, repo, const SchemaConfigEditorArgs());
+      await tester.enterText(find.byType(TextField).at(0), 'Product Schema');
+      await tester.enterText(find.byType(TextField).at(1), 'space-1');
+      await tester.enterText(find.byType(TextField).at(2), 'schema-1');
+      await tester.enterText(_codeBoxes, '{"colour": ""}');
+      await tester.tap(find.text('Register schema'));
+      await tester.pumpAndSettle();
+      expect(find.text('Schema registered'), findsOneWidget);
+      expect(find.text('Sent unverified'), findsOneWidget);
+      expect(find.text('Fields: colour'), findsOneWidget);
+      // Structured details replace the plain list.
+      expect(find.textContaining('plain warning text'), findsNothing);
+      expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
     });
 
     testWidgets('register flags an already registered pair locally', (
@@ -464,7 +711,7 @@ void main() {
         tester,
         repo,
         SchemaConfigEditorArgs(
-          registered: <SchemaConfig>[saved],
+          registered: <SchemaConfig>[listCopy],
           prefillSpaceId: 'space-xyz',
           prefillSchemaId: 'schema-abc',
         ),
@@ -475,19 +722,18 @@ void main() {
       );
       expect(find.text('Already registered as "Staff".'), findsOneWidget);
       await tester.enterText(find.byType(TextField).first, 'Another');
-      await tester.enterText(_codeBox(0), '{"name": "A"}');
+      await tester.enterText(_codeBoxes, '{"name": "A"}');
       await tester.tap(find.text('Register schema'));
       await tester.pumpAndSettle();
       expect(repo.calls, isEmpty);
       expect(find.text('Couldn\'t register this schema'), findsOneWidget);
 
-      // A different schema ID on the same space is not registered yet.
       await tester.enterText(find.byType(TextField).at(2), 'schema-new');
       await tester.pump();
       expect(find.textContaining('Not registered yet'), findsOneWidget);
     });
 
-    testWidgets('register sends existing IDs; server 409 is a duplicate', (
+    testWidgets('register sends one sample and IDs; 409 is a duplicate', (
       WidgetTester tester,
     ) async {
       final _FakeRepo repo = _FakeRepo()
@@ -499,30 +745,34 @@ void main() {
       await tester.enterText(find.byType(TextField).at(0), 'Fresh');
       await tester.enterText(find.byType(TextField).at(1), ' space-1 ');
       await tester.enterText(find.byType(TextField).at(2), 'schema-1');
-      await tester.enterText(_codeBox(0), '{"name": "A"}');
+      await tester.enterText(_codeBoxes, '{"name": "A"}');
       await tester.tap(find.text('Register schema'));
       await tester.pumpAndSettle();
       final Map<String, Object?> call = repo.calls.single;
       expect(call['kind'], 'create');
       expect(call['spaceId'], 'space-1');
       expect(call['schemaId'], 'schema-1');
+      expect(call['sample'], <String, dynamic>{'name': 'A'});
       expect(call['dhiway'], isNull);
+      expect(call['inputMap'], isNull);
       expect(
         find.textContaining('already registered for your organization'),
         findsOneWidget,
       );
     });
 
-    testWidgets('register requires both IDs', (WidgetTester tester) async {
+    testWidgets('register needs both IDs and a sample', (
+      WidgetTester tester,
+    ) async {
       final _FakeRepo repo = _FakeRepo();
       await _pumpEditor(tester, repo, const SchemaConfigEditorArgs());
       await tester.enterText(find.byType(TextField).at(0), 'Fresh');
-      await tester.enterText(_codeBox(0), '{"name": "A"}');
       await tester.tap(find.text('Register schema'));
       await tester.pumpAndSettle();
       expect(repo.calls, isEmpty);
       expect(find.text('Enter the existing Dhiway space ID.'), findsOneWidget);
       expect(find.text('Enter the existing Dhiway schema ID.'), findsOneWidget);
+      expect(find.textContaining('Paste one sample JSON'), findsOneWidget);
     });
   });
 }
