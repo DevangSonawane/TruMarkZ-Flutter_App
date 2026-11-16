@@ -162,3 +162,188 @@ bool _readBool(dynamic value) {
   if (value is num) return value != 0;
   return value?.toString().trim().toLowerCase() == 'true';
 }
+
+/// A generated Human SDC that an organization may attach to an email.
+class SdcEmailShareHolder {
+  const SdcEmailShareHolder({
+    required this.userId,
+    required this.fullName,
+    required this.sdcStatus,
+    required this.certificateId,
+    required this.canShare,
+    required this.reason,
+  });
+
+  final String userId;
+  final String fullName;
+  final String sdcStatus;
+  final String? certificateId;
+  final bool canShare;
+  final String? reason;
+
+  factory SdcEmailShareHolder.fromJson(Map<String, dynamic> json) =>
+      SdcEmailShareHolder(
+        userId: (json['user_id'] ?? '').toString(),
+        fullName: (json['full_name'] ?? '').toString(),
+        sdcStatus: (json['sdc_status'] ?? '').toString(),
+        certificateId: _optional(json['certificate_id']),
+        canShare: _readBool(json['can_share']),
+        reason: _optional(json['reason']),
+      );
+}
+
+class SdcEmailShareLimits {
+  const SdcEmailShareLimits({
+    required this.maxSdcsPerRequest,
+    required this.maxRecipientsPerRequest,
+  });
+
+  final int maxSdcsPerRequest;
+  final int maxRecipientsPerRequest;
+
+  factory SdcEmailShareLimits.fromJson(Map<String, dynamic> json) =>
+      SdcEmailShareLimits(
+        maxSdcsPerRequest:
+            (json['max_sdcs_per_request'] as num?)?.toInt() ?? 50,
+        maxRecipientsPerRequest:
+            (json['max_recipients_per_request'] as num?)?.toInt() ?? 100,
+      );
+}
+
+class SdcEmailSharesResponse {
+  const SdcEmailSharesResponse({
+    required this.permissionBased,
+    required this.holders,
+    required this.limits,
+  });
+
+  final bool permissionBased;
+  final List<SdcEmailShareHolder> holders;
+  final SdcEmailShareLimits limits;
+
+  factory SdcEmailSharesResponse.fromJson(Map<String, dynamic> json) {
+    final dynamic raw = json['holders'];
+    return SdcEmailSharesResponse(
+      permissionBased: _readBool(json['permission_based']),
+      holders: raw is List
+          ? raw
+                .whereType<Map>()
+                .map(
+                  (Map item) => SdcEmailShareHolder.fromJson(
+                    Map<String, dynamic>.from(item),
+                  ),
+                )
+                .toList()
+          : const <SdcEmailShareHolder>[],
+      limits: SdcEmailShareLimits.fromJson(
+        json['limits'] is Map
+            ? Map<String, dynamic>.from(json['limits'] as Map)
+            : const <String, dynamic>{},
+      ),
+    );
+  }
+}
+
+class SdcEmailShareRecipientResult {
+  const SdcEmailShareRecipientResult({
+    required this.email,
+    required this.status,
+    required this.error,
+  });
+  final String email;
+  final String status;
+  final String? error;
+  factory SdcEmailShareRecipientResult.fromJson(Map<String, dynamic> json) =>
+      SdcEmailShareRecipientResult(
+        email: (json['email'] ?? '').toString(),
+        status: (json['status'] ?? '').toString(),
+        error: _optional(json['error']),
+      );
+}
+
+class SdcEmailShareHolderResult {
+  const SdcEmailShareHolderResult({
+    required this.userId,
+    required this.fullName,
+    required this.status,
+    required this.error,
+    required this.recipients,
+    required this.invalidEmails,
+  });
+  final String userId;
+  final String fullName;
+  final String status;
+  final String? error;
+  final List<SdcEmailShareRecipientResult> recipients;
+  final List<String> invalidEmails;
+  factory SdcEmailShareHolderResult.fromJson(Map<String, dynamic> json) {
+    final dynamic raw = json['recipients'];
+    return SdcEmailShareHolderResult(
+      userId: (json['user_id'] ?? '').toString(),
+      fullName: (json['full_name'] ?? '').toString(),
+      status: (json['status'] ?? '').toString(),
+      error: _optional(json['error']),
+      recipients: raw is List
+          ? raw
+                .whereType<Map>()
+                .map(
+                  (Map item) => SdcEmailShareRecipientResult.fromJson(
+                    Map<String, dynamic>.from(item),
+                  ),
+                )
+                .toList()
+          : const <SdcEmailShareRecipientResult>[],
+      invalidEmails: _emailValues(json['invalid_emails']),
+    );
+  }
+}
+
+class SdcEmailShareResult {
+  const SdcEmailShareResult({
+    required this.message,
+    required this.holders,
+    required this.recipients,
+    required this.invalidEmails,
+  });
+  final String message;
+  final List<SdcEmailShareHolderResult> holders;
+  final List<SdcEmailShareRecipientResult> recipients;
+  final List<String> invalidEmails;
+  factory SdcEmailShareResult.fromJson(Map<String, dynamic> json) {
+    List<SdcEmailShareHolderResult> holders(dynamic raw) => raw is List
+        ? raw
+              .whereType<Map>()
+              .map(
+                (Map item) => SdcEmailShareHolderResult.fromJson(
+                  Map<String, dynamic>.from(item),
+                ),
+              )
+              .toList()
+        : const <SdcEmailShareHolderResult>[];
+    List<SdcEmailShareRecipientResult> recipients(dynamic raw) => raw is List
+        ? raw
+              .whereType<Map>()
+              .map(
+                (Map item) => SdcEmailShareRecipientResult.fromJson(
+                  Map<String, dynamic>.from(item),
+                ),
+              )
+              .toList()
+        : const <SdcEmailShareRecipientResult>[];
+    return SdcEmailShareResult(
+      message: (json['message'] ?? 'SDC email sent successfully.').toString(),
+      holders: holders(json['holders']),
+      recipients: recipients(json['recipients']),
+      invalidEmails: _emailValues(json['invalid_emails']),
+    );
+  }
+}
+
+List<String> _emailValues(dynamic raw) {
+  if (raw is! List) return const <String>[];
+  return raw
+      .map((dynamic item) => item is Map ? item['email'] : item)
+      .map((dynamic value) => value?.toString().trim() ?? '')
+      .where((String value) => value.isNotEmpty)
+      .toList();
+}

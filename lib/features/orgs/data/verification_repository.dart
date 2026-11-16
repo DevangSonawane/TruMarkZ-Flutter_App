@@ -278,6 +278,43 @@ class VerificationRepository {
     return HolderSdcShareResponse.fromJson(res);
   }
 
+  Future<SdcEmailSharesResponse> getSdcEmailShares(String batchId) async {
+    final Map<String, dynamic> res = await _api.verificationGet(
+      '/sdc/batches/${Uri.encodeComponent(batchId.trim())}/sdc-email-shares',
+    );
+    return SdcEmailSharesResponse.fromJson(res);
+  }
+
+  Future<SdcEmailShareResult> sendSdcEmailSharesBulk(
+    String batchId, {
+    required List<String> emails,
+    List<String>? userIds,
+    bool selectAll = false,
+  }) async {
+    final Map<String, dynamic> data = <String, dynamic>{'emails': emails};
+    if (selectAll) {
+      data['select_all'] = true;
+    } else {
+      data['user_ids'] = userIds ?? const <String>[];
+    }
+    final Map<String, dynamic> res = await _api.verificationPost(
+      '/sdc/batches/${Uri.encodeComponent(batchId.trim())}/sdc-email-shares/bulk',
+      data: data,
+    );
+    return SdcEmailShareResult.fromJson(res);
+  }
+
+  Future<SdcEmailShareResult> sendSdcEmailSharesHolderWise(
+    String batchId,
+    List<Map<String, dynamic>> rows,
+  ) async {
+    final Map<String, dynamic> res = await _api.verificationPost(
+      '/sdc/batches/${Uri.encodeComponent(batchId.trim())}/sdc-email-shares/holder-wise',
+      data: <String, dynamic>{'rows': rows},
+    );
+    return SdcEmailShareResult.fromJson(res);
+  }
+
   /// Reserved key holding the nested schema record; display-only and never
   /// sent back in edits.
   static const String schemaRecordKey = '__schema_record__';

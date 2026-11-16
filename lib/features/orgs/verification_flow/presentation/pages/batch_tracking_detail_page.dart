@@ -22,6 +22,7 @@ import '../../../../../core/widgets/tmz_card.dart';
 import '../../../data/verification_repository.dart';
 import '../widgets/certificate_access_section.dart';
 import '../widgets/holder_sdc_sharing_section.dart';
+import '../widgets/sdc_email_sharing_section.dart';
 import '../widgets/sdc_partial_approval_section.dart';
 import '../widgets/partial_sdc_authorization_section.dart';
 
@@ -236,9 +237,8 @@ class _BatchTrackingDetailPageState
         }
       } on ApiException catch (e) {
         if (!mounted) return;
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
         return;
       }
     }
@@ -250,9 +250,8 @@ class _BatchTrackingDetailPageState
               (status.pending > 0 || !status.done || status.ready == 0)
           ? 'The SDC is still being created. Please refresh in a moment.'
           : 'The SDC is ready, but the certificate ID is missing.';
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
       return;
     }
     context.push(
@@ -455,9 +454,8 @@ class _BatchTrackingDetailPageState
       502 => 'The rejected list could not be retrieved. Please try again.',
       _ => e.message,
     };
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _showRejectedListActions({
@@ -791,6 +789,12 @@ class _BatchTrackingDetailPageState
                                     res.hasSdcStatus) ...<Widget>[
                                   const SizedBox(height: AppSpacing.x3),
                                   HolderSdcSharingSection(batchId: _batchId),
+                                ],
+                                if (res.batchType.trim().toLowerCase() ==
+                                        'human' &&
+                                    sharedWithOrg) ...<Widget>[
+                                  const SizedBox(height: AppSpacing.x3),
+                                  SdcEmailSharingSection(batchId: _batchId),
                                 ],
                                 if (res.rejectedList != null) ...<Widget>[
                                   const SizedBox(height: AppSpacing.x3),
