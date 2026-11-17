@@ -629,7 +629,17 @@ class _EmailChipsState extends State<_EmailChips> {
                       },
                       decoration: InputDecoration(
                         isDense: true,
+                        // This input sits inside the recipient field's outer
+                        // container, so opt out of the global outlined input
+                        // theme to avoid a second, pill-shaped border.
+                        filled: false,
+                        fillColor: Colors.transparent,
                         border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        errorBorder: InputBorder.none,
+                        focusedErrorBorder: InputBorder.none,
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 4,
                           vertical: 8,
@@ -664,46 +674,37 @@ class _EmailChipsState extends State<_EmailChips> {
 
   Widget _chip(String email, bool valid) {
     final Color color = valid ? AppColors.brandBlue : AppColors.danger;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(10, 5, 4, 5),
-      decoration: BoxDecoration(
-        color: color.withAlpha(18),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withAlpha(valid ? 30 : 90)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          if (!valid) ...<Widget>[
-            Icon(Icons.error_outline_rounded, size: 13, color: color),
-            const SizedBox(width: 4),
-          ],
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 200),
-            child: Text(
-              email,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: BdText.meta.copyWith(
-                color: valid ? AppColors.textPrimary : color,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-          InkWell(
-            onTap: widget.enabled
-                ? () => widget.onChanged(
-                    widget.emails.where((String e) => e != email).toList(),
-                  )
-                : null,
-            borderRadius: BorderRadius.circular(999),
-            child: Padding(
-              padding: const EdgeInsets.all(3),
-              child: Icon(Icons.close_rounded, size: 14, color: color),
-            ),
-          ),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (!valid) ...<Widget>[
+          Icon(Icons.error_outline_rounded, size: 13, color: color),
+          const SizedBox(width: 4),
         ],
-      ),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 200),
+          child: Text(
+            email,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: BdText.meta.copyWith(
+              color: valid ? AppColors.textPrimary : color,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+        InkWell(
+          onTap: widget.enabled
+              ? () => widget.onChanged(
+                  widget.emails.where((String e) => e != email).toList(),
+                )
+              : null,
+          child: Padding(
+            padding: const EdgeInsets.all(3),
+            child: Icon(Icons.close_rounded, size: 14, color: color),
+          ),
+        ),
+      ],
     );
   }
 }
