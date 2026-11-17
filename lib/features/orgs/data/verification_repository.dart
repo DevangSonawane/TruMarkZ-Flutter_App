@@ -767,9 +767,53 @@ class VerificationRepository {
     });
   }
 
+  /// Short-lived cache: the batch page looks certificates up to find a
+  /// record, and the record page then needs the same one — it opens
+  /// instantly instead of fetching it again.
+  static final Map<String, (DateTime, SdcRecordDetailResponse)>
+  _sdcRecordCache = <String, (DateTime, SdcRecordDetailResponse)>{};
+  static const Duration _sdcRecordTtl = Duration(minutes: 5);
+
+  /// A cached record, or null. Lets pages render without a loading state.
+  static SdcRecordDetailResponse? cachedSdcRecord(
+    String publicId, {
+    String instanceKey = 'de',
+  }) {
+    final String key = '${instanceKey.trim()}|${publicId.trim()}';
+    final (DateTime, SdcRecordDetailResponse)? hit = _sdcRecordCache[key];
+    if (hit == null) return null;
+    if (DateTime.now().difference(hit.$1) > _sdcRecordTtl) {
+      _sdcRecordCache.remove(key);
+      return null;
+    }
+    return hit.$2;
+  }
+
   Future<SdcRecordDetailResponse> getSdcRecord({
     required String publicId,
     String instanceKey = 'de',
+    bool useCache = true,
+  }) async {
+    final String cacheKey = '${instanceKey.trim()}|${publicId.trim()}';
+    if (useCache) {
+      final SdcRecordDetailResponse? cached = cachedSdcRecord(
+        publicId,
+        instanceKey: instanceKey,
+      );
+      if (cached != null) return cached;
+    }
+    final SdcRecordDetailResponse fresh = await _fetchSdcRecord(
+      publicId: publicId,
+      instanceKey: instanceKey,
+    );
+    if (_sdcRecordCache.length > 500) _sdcRecordCache.clear();
+    _sdcRecordCache[cacheKey] = (DateTime.now(), fresh);
+    return fresh;
+  }
+
+  Future<SdcRecordDetailResponse> _fetchSdcRecord({
+    required String publicId,
+    required String instanceKey,
   }) async {
     final Map<String, String> queryParameters = <String, String>{
       'instance_key': instanceKey.trim().isEmpty ? 'de' : instanceKey.trim(),
@@ -1283,6 +1327,12 @@ class VerificationRepository {
     Map<String, dynamic>? customFields,
     bool markReviewed = true,
   }) async {
+    final Map<String, dynamic> mergedCustomFields = <String, dynamic>{
+      ...?_editableCustomFields(customFields),
+      if (gender != null && gender.trim().isNotEmpty) 'gender': gender.trim(),
+      if (nationality != null && nationality.trim().isNotEmpty)
+        'nationality': nationality.trim(),
+    };
     await _api.verificationPatch(
       '/verification/batch-users/${Uri.encodeComponent(userId.trim())}',
       data: <String, dynamic>{
@@ -1292,9 +1342,6 @@ class VerificationRepository {
         if (phoneNumber != null && phoneNumber.trim().isNotEmpty)
           'phone_number': phoneNumber.trim(),
         if (dob != null && dob.trim().isNotEmpty) 'dob': dob.trim(),
-        if (gender != null && gender.trim().isNotEmpty) 'gender': gender.trim(),
-        if (nationality != null && nationality.trim().isNotEmpty)
-          'nationality': nationality.trim(),
         if (aadharNumber != null && aadharNumber.trim().isNotEmpty)
           'aadhar_number': aadharNumber.trim(),
         if (panNumber != null && panNumber.trim().isNotEmpty)
@@ -1310,9 +1357,7 @@ class VerificationRepository {
         if (state != null && state.trim().isNotEmpty) 'state': state.trim(),
         if (country != null && country.trim().isNotEmpty)
           'country': country.trim(),
-        if (_editableCustomFields(customFields)
-            case final Map<String, dynamic> fields)
-          'custom_fields': fields,
+        if (mergedCustomFields.isNotEmpty) 'custom_fields': mergedCustomFields,
         'mark_reviewed': markReviewed,
       },
     );

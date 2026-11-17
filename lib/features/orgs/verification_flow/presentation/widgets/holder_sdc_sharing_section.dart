@@ -6,11 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../../core/models/holder_sdc_share_models.dart';
 import '../../../../../core/network/api_client.dart';
 import '../../../../../core/theme/app_colors.dart';
-import '../../../../../core/theme/app_spacing.dart';
-import '../../../../../core/theme/app_typography.dart';
-import '../../../../../core/widgets/tmz_button.dart';
-import '../../../../../core/widgets/tmz_card.dart';
 import '../../../data/verification_repository.dart';
+import 'batch_detail_ui.dart';
 
 class HolderSdcSharingSection extends ConsumerStatefulWidget {
   const HolderSdcSharingSection({super.key, required this.batchId});
@@ -29,7 +26,6 @@ class _HolderSdcSharingSectionState
   bool _loading = true;
   bool _sending = false;
   bool _resend = false;
-  bool _expanded = false;
   bool _forbidden = false;
   final Set<String> _selectedIds = <String>{};
   List<HolderSdcShareResult> _results = const <HolderSdcShareResult>[];
@@ -142,25 +138,21 @@ class _HolderSdcSharingSectionState
   @override
   Widget build(BuildContext context) {
     if (_forbidden) return const SizedBox.shrink();
-    if (_loading) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: AppSpacing.x3),
-        child: Center(child: CircularProgressIndicator()),
-      );
-    }
-    if (_error != null) {
-      return TMZCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    if (_loading && _data == null) return const BdSectionSkeleton();
+    if (_error != null && _data == null) {
+      return BdCard(
+        child: Row(
           children: <Widget>[
-            Text('Unable to load SDC sharing', style: AppTypography.heading2),
-            const SizedBox(height: AppSpacing.x2),
-            Text(
-              'Please check your connection and retry.',
-              style: AppTypography.body2,
+            const Icon(
+              Icons.people_outline_rounded,
+              color: AppColors.textTertiary,
+              size: 20,
             ),
-            const SizedBox(height: AppSpacing.x3),
-            TMZButton(label: 'Retry', onPressed: _reload, fullWidth: false),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text('Couldn’t load holder sharing.', style: BdText.body),
+            ),
+            TextButton(onPressed: _reload, child: const Text('Retry')),
           ],
         ),
       );
@@ -173,129 +165,68 @@ class _HolderSdcSharingSectionState
         _eligible.every(
           (HolderSdcShareRow holder) => _selectedIds.contains(holder.userId),
         );
-    return TMZCard(
-      padding: const EdgeInsets.all(AppSpacing.x3),
+    final int shared = holders
+        .where((HolderSdcShareRow h) => h.sharingStatus == 'shared')
+        .length;
+    return BdSection(
+      icon: Icons.people_alt_outlined,
+      title: 'Share SDCs with holders',
+      subtitle: holders.isEmpty
+          ? 'No holders in this batch'
+          : '$shared of ${holders.length} holders have received their SDC',
+      badge: _eligible.isNotEmpty ? '${_eligible.length} to send' : null,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          InkWell(
-            onTap: () => setState(() => _expanded = !_expanded),
-            borderRadius: BorderRadius.circular(12),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      'Share SDCs with individual holders',
-                      style: AppTypography.body2.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  Icon(
-                    _expanded
-                        ? Icons.keyboard_arrow_up_rounded
-                        : Icons.keyboard_arrow_down_rounded,
-                    color: AppColors.textSecondary,
-                  ),
-                ],
-              ),
-            ),
+          Text(
+            'Each holder receives their own SDC PDF at their registered email.',
+            style: BdText.body,
           ),
-          AnimatedSize(
-            duration: const Duration(milliseconds: 260),
-            curve: Curves.easeInOutCubic,
-            alignment: Alignment.topCenter,
-            child: _expanded
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      const SizedBox(height: AppSpacing.x1),
-                      Text(
-                        'Send each eligible holder their own SDC PDF at their registered email address.',
-                        style: AppTypography.caption.copyWith(
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.x2),
-                      Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: Text(
-                              'Resend to holders already shared',
-                              style: AppTypography.caption.copyWith(
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ),
-                          Switch(
-                            value: _resend,
-                            materialTapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap,
-                            trackOutlineColor:
-                                const WidgetStatePropertyAll<Color>(
-                                  AppColors.border,
-                                ),
-                            trackOutlineWidth:
-                                const WidgetStatePropertyAll<double>(1),
-                            onChanged: _sending || rateLimited
-                                ? null
-                                : (bool value) =>
-                                      setState(() => _resend = value),
-                          ),
-                        ],
-                      ),
-                      Row(
-                        children: <Widget>[
-                          Transform.scale(
-                            scale: 0.82,
-                            child: Checkbox(
-                              value: allEligibleSelected,
-                              tristate:
-                                  _selectedIds.isNotEmpty &&
-                                  !allEligibleSelected,
-                              onChanged:
-                                  _eligible.isEmpty || _sending || rateLimited
-                                  ? null
-                                  : (bool? selected) => setState(() {
-                                      if (selected == true) {
-                                        _selectedIds.addAll(
-                                          _eligible.map(
-                                            (HolderSdcShareRow h) => h.userId,
-                                          ),
-                                        );
-                                      } else {
-                                        _selectedIds.removeAll(
-                                          _eligible.map(
-                                            (HolderSdcShareRow h) => h.userId,
-                                          ),
-                                        );
-                                      }
-                                    }),
-                            ),
-                          ),
-                          Text(
-                            'Select all eligible (${_eligible.length})',
-                            style: AppTypography.caption.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const Divider(),
-                      if (holders.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: AppSpacing.x3,
-                          ),
-                          child: Text(
-                            'No holders found for this batch.',
-                            style: AppTypography.body2,
-                          ),
-                        ),
-                      for (final HolderSdcShareRow holder in holders)
-                        _HolderRow(
+          const SizedBox(height: 12),
+          const _Legend(),
+          const SizedBox(height: 12),
+          Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.divider),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: <Widget>[
+                _TableHeader(
+                  value: allEligibleSelected
+                      ? true
+                      : (_selectedIds.isEmpty ? false : null),
+                  onChanged: _eligible.isEmpty || _sending || rateLimited
+                      ? null
+                      : (bool? _) => setState(() {
+                          if (allEligibleSelected) {
+                            _selectedIds.clear();
+                          } else {
+                            _selectedIds.addAll(
+                              _eligible.map((HolderSdcShareRow h) => h.userId),
+                            );
+                          }
+                        }),
+                ),
+                if (holders.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Text(
+                      'No holders found for this batch.',
+                      style: BdText.body,
+                    ),
+                  )
+                else
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 360),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      padding: EdgeInsets.zero,
+                      itemCount: holders.length,
+                      itemBuilder: (BuildContext context, int i) {
+                        final HolderSdcShareRow holder = holders[i];
+                        return _HolderRow(
                           holder: holder,
                           selected: _selectedIds.contains(holder.userId),
                           enabled: holder.canSend && !_sending && !rateLimited,
@@ -306,50 +237,172 @@ class _HolderSdcSharingSectionState
                               _selectedIds.remove(holder.userId);
                             }
                           }),
-                        ),
-                      const SizedBox(height: AppSpacing.x2),
-                      SizedBox(
-                        height: 42,
-                        width: double.infinity,
-                        child: FilledButton(
-                          onPressed:
-                              _selectedIds.isEmpty || rateLimited || _sending
-                              ? null
-                              : _send,
-                          child: _sending
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : Text(
-                                  rateLimited
-                                      ? 'Sending temporarily limited'
-                                      : _selectedIds.isEmpty
-                                      ? 'Select eligible holders'
-                                      : 'Send SDCs (${_selectedIds.length})',
-                                  style: AppTypography.body2.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                        ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'Resend to already shared',
+                      style: BdText.meta.copyWith(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w500,
                       ),
-                      if (_requested > 0) ...<Widget>[
-                        const SizedBox(height: AppSpacing.x3),
-                        Text(
-                          '$_emailAccepted of $_requested emails accepted',
-                          style: AppTypography.heading2,
-                        ),
-                        const SizedBox(height: AppSpacing.x2),
-                        for (final HolderSdcShareResult result in _results)
-                          _ResultRow(result: result),
-                      ],
+                    ),
+                    Text(
+                      'Include holders who already received it',
+                      style: BdText.meta.copyWith(
+                        fontSize: 11.5,
+                        color: AppColors.textTertiary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Switch(
+                value: _resend,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                onChanged: _sending || rateLimited
+                    ? null
+                    : (bool value) => setState(() => _resend = value),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          BdPrimaryButton(
+            label: rateLimited
+                ? 'Sending temporarily limited'
+                : _selectedIds.isEmpty
+                ? 'Select holders to send'
+                : 'Send SDC to ${_selectedIds.length} holder${_selectedIds.length == 1 ? '' : 's'}',
+            icon: Icons.send_rounded,
+            loading: _sending,
+            onPressed: _selectedIds.isEmpty || rateLimited ? null : _send,
+          ),
+          if (_requested > 0) ...<Widget>[
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.divider),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text('Last send', style: BdText.rowTitle),
+                      ),
+                      BdPill(
+                        label: '$_emailAccepted of $_requested accepted',
+                        color: _emailAccepted == _requested
+                            ? AppColors.success
+                            : AppColors.warning,
+                      ),
                     ],
-                  )
-                : const SizedBox.shrink(),
+                  ),
+                  const SizedBox(height: 6),
+                  for (final HolderSdcShareResult result in _results)
+                    _ResultRow(result: result),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Explains the two status columns.
+class _Legend extends StatelessWidget {
+  const _Legend();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget item(IconData icon, Color color, String label) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 4),
+        Text(label, style: BdText.meta.copyWith(fontSize: 11.5)),
+      ],
+    );
+    return Wrap(
+      spacing: 14,
+      runSpacing: 6,
+      children: <Widget>[
+        item(Icons.check_circle_rounded, AppColors.success, 'Done'),
+        item(Icons.schedule_rounded, AppColors.brandBlue, 'Sending'),
+        item(Icons.cancel_rounded, AppColors.danger, 'Problem'),
+        item(
+          Icons.radio_button_unchecked_rounded,
+          AppColors.textTertiary,
+          'Not yet',
+        ),
+      ],
+    );
+  }
+}
+
+const double _statusColumnWidth = 56;
+
+class _TableHeader extends StatelessWidget {
+  const _TableHeader({required this.value, required this.onChanged});
+
+  final bool? value;
+  final ValueChanged<bool?>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget column(IconData icon, String label, String tooltip) => Tooltip(
+      message: tooltip,
+      triggerMode: TooltipTriggerMode.tap,
+      child: SizedBox(
+        width: _statusColumnWidth,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(icon, size: 15, color: AppColors.textSecondary),
+            const SizedBox(height: 2),
+            Text(label, style: BdText.overline.copyWith(fontSize: 10)),
+          ],
+        ),
+      ),
+    );
+    return Container(
+      color: const Color(0xFFF4F6FA),
+      padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
+      child: Row(
+        children: <Widget>[
+          Checkbox(
+            value: value,
+            tristate: true,
+            onChanged: onChanged,
+            visualDensity: VisualDensity.compact,
+          ),
+          Expanded(child: Text('HOLDER', style: BdText.overline)),
+          column(
+            Icons.description_outlined,
+            'SDC',
+            'Has the holder’s SDC been generated?',
+          ),
+          column(
+            Icons.mark_email_read_outlined,
+            'EMAIL',
+            'Has the SDC been emailed to the holder?',
           ),
         ],
       ),
@@ -370,83 +423,130 @@ class _HolderRow extends StatelessWidget {
   final ValueChanged<bool?> onChanged;
 
   @override
-  Widget build(BuildContext context) => CheckboxListTile(
-    contentPadding: EdgeInsets.zero,
-    dense: true,
-    visualDensity: VisualDensity.compact,
-    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    value: selected,
-    onChanged: enabled ? onChanged : null,
-    controlAffinity: ListTileControlAffinity.leading,
-    title: Row(
-      children: <Widget>[
-        Expanded(
-          child: Text(
-            holder.fullName.isEmpty ? 'Unnamed holder' : holder.fullName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTypography.caption.copyWith(fontWeight: FontWeight.w600),
+  Widget build(BuildContext context) {
+    final String subtitle = holder.hasValidEmail
+        ? (holder.email ?? 'No valid email')
+        : 'No valid email';
+    return Material(
+      color: selected ? AppColors.blueTint.withAlpha(120) : Colors.white,
+      child: InkWell(
+        onTap: enabled ? () => onChanged(!selected) : null,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+          decoration: const BoxDecoration(
+            border: Border(
+              top: BorderSide(color: AppColors.divider, width: 0.6),
+            ),
           ),
-        ),
-        const SizedBox(width: 6),
-        _ShareStateIcon(
-          label: 'SDC: ${_sdcLabel(holder)}',
-          state: _sdcState(holder),
-        ),
-        const SizedBox(width: 5),
-        _ShareStateIcon(
-          label: 'Email: ${_sharingLabel(holder.sharingStatus)}',
-          state: _sharingState(holder.sharingStatus),
-        ),
-      ],
-    ),
-    subtitle: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(
-          holder.hasValidEmail
-              ? (holder.email ?? 'No valid email')
-              : 'No valid email',
-          style: AppTypography.caption.copyWith(color: AppColors.textSecondary),
-        ),
-        if (holder.lastAttemptAt != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Text(
-              'Last attempt: ${_localTime(holder.lastAttemptAt!)}',
-              style: AppTypography.caption.copyWith(
-                color: AppColors.textSecondary,
+          child: Row(
+            children: <Widget>[
+              Checkbox(
+                value: selected,
+                onChanged: enabled ? onChanged : null,
+                visualDensity: VisualDensity.compact,
               ),
-            ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      holder.fullName.isEmpty
+                          ? 'Unnamed holder'
+                          : holder.fullName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: BdText.rowTitle.copyWith(fontSize: 13),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: BdText.meta.copyWith(
+                        fontSize: 11.5,
+                        color: holder.hasValidEmail
+                            ? AppColors.textSecondary
+                            : AppColors.danger,
+                      ),
+                    ),
+                    if (holder.lastError != null)
+                      Text(
+                        holder.lastError!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: BdText.meta.copyWith(
+                          fontSize: 11.5,
+                          color: AppColors.danger,
+                        ),
+                      )
+                    else if (holder.lastAttemptAt != null)
+                      Text(
+                        'Last sent ${_localTime(holder.lastAttemptAt!)}',
+                        style: BdText.meta.copyWith(
+                          fontSize: 11,
+                          color: AppColors.textTertiary,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              SizedBox(
+                width: _statusColumnWidth,
+                child: Center(
+                  child: _ShareStateIcon(
+                    label: 'SDC: ${_sdcLabel(holder)}',
+                    state: _sdcState(holder),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: _statusColumnWidth,
+                child: Center(
+                  child: _ShareStateIcon(
+                    label: 'Email: ${_sharingLabel(holder.sharingStatus)}',
+                    state: _sharingState(holder.sharingStatus),
+                  ),
+                ),
+              ),
+            ],
           ),
-        if (holder.lastError != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Text(
-              holder.lastError!,
-              style: AppTypography.caption.copyWith(color: AppColors.danger),
-            ),
-          ),
-      ],
-    ),
-  );
+        ),
+      ),
+    );
+  }
 }
 
 class _ResultRow extends StatelessWidget {
   const _ResultRow({required this.result});
   final HolderSdcShareResult result;
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: Text(
-      '${result.fullName.isEmpty ? result.userId : result.fullName}: ${_resultLabel(result.status)}${result.error == null ? '' : ' — ${result.error}'}',
-      style: AppTypography.caption.copyWith(
-        color: result.status == 'email_accepted'
-            ? AppColors.success
-            : AppColors.textSecondary,
+  Widget build(BuildContext context) {
+    final bool ok = result.status == 'email_accepted';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(
+            ok ? Icons.check_circle_rounded : Icons.error_rounded,
+            size: 16,
+            color: ok ? AppColors.success : AppColors.danger,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '${result.fullName.isEmpty ? result.userId : result.fullName} · '
+              '${_resultLabel(result.status)}'
+              '${result.error == null ? '' : ' — ${result.error}'}',
+              style: BdText.meta.copyWith(
+                color: ok ? AppColors.textPrimary : AppColors.danger,
+              ),
+            ),
+          ),
+        ],
       ),
-    ),
-  );
+    );
+  }
 }
 
 enum _ShareState { success, failed, inactive, pending }
@@ -462,11 +562,18 @@ class _ShareStateIcon extends StatelessWidget {
       _ShareState.success => (Icons.check_circle_rounded, AppColors.success),
       _ShareState.failed => (Icons.cancel_rounded, AppColors.danger),
       _ShareState.pending => (Icons.schedule_rounded, AppColors.brandBlue),
-      _ShareState.inactive => (Icons.circle_outlined, AppColors.textTertiary),
+      _ShareState.inactive => (
+        Icons.radio_button_unchecked_rounded,
+        AppColors.textTertiary,
+      ),
     };
     return Tooltip(
       message: label,
-      child: Icon(icon, size: 17, color: color),
+      triggerMode: TooltipTriggerMode.tap,
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Icon(icon, size: 19, color: color),
+      ),
     );
   }
 }
@@ -475,7 +582,7 @@ String _sdcLabel(HolderSdcShareRow h) => switch (h.sdcStatus) {
   'not_generated' => 'Not Generated',
   'mapping_unavailable' => 'Not Available (cannot be identified)',
   'mapping_ambiguous' => 'Not Available (ambiguous record)',
-  'generated' when h.sharingStatus == 'not_shared' => 'Generated — Not Shared',
+  'generated' => 'Generated',
   _ => h.sdcStatus.replaceAll('_', ' '),
 };
 String _sharingLabel(String status) => switch (status) {

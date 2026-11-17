@@ -1,25 +1,24 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:excel/excel.dart' as xl;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../../core/models/verification_models.dart';
 import '../../../../../core/network/api_client.dart';
 import '../../../../../core/router/app_router.dart';
 import '../../../../../core/theme/app_colors.dart';
 import '../../../../../core/theme/app_spacing.dart';
-import '../../../../../core/theme/app_typography.dart';
 import '../../../../../core/widgets/org_top_bar.dart';
-import '../../../../../core/widgets/tmz_card.dart';
 import '../../../data/verification_repository.dart';
+import '../../../../../core/models/holder_sdc_share_models.dart';
+import '../widgets/batch_detail_ui.dart';
 import '../widgets/certificate_access_section.dart';
 import '../widgets/holder_sdc_sharing_section.dart';
 import '../widgets/sdc_email_sharing_section.dart';
@@ -61,6 +60,8 @@ class _BatchTrackingDetailPageState
     _load();
   }
 
+  /// Loads batch detail first (it drives the whole page), then everything
+  /// secondary in parallel. Refreshes keep the current data on screen.
   Future<void> _load({bool silent = false}) async {
     if (!silent) {
       setState(() {
@@ -82,76 +83,81 @@ class _BatchTrackingDetailPageState
       );
       if (!mounted) return;
       setState(() => _detailData = AsyncData(res));
-    } on ApiException catch (e, st) {
-      if (!mounted) return;
-      setState(() => _detailData = AsyncError(e, st));
     } catch (e, st) {
       if (!mounted) return;
-      setState(() => _detailData = AsyncError(e, st));
+      if (!silent || _detailData.valueOrNull == null) {
+        setState(() => _detailData = AsyncError(e, st));
+      }
     }
 
     final VerificationBatchDetailResponse? detail = _detailData.valueOrNull;
     if (detail == null) return;
 
+    Future<void> loadSummary() async {
+      try {
+        final List<VerificationBatchSummary> batches = await repo.getBatches();
+        final String batchId = _batchId.trim();
+        final VerificationBatchSummary? summary = batches
+            .where((VerificationBatchSummary b) => b.batchId.trim() == batchId)
+            .firstOrNull;
+        if (mounted) setState(() => _batchSummary = summary);
+        _configurePolling(summary?.status);
+      } catch (_) {
+        // Batch details and SDC status remain the primary sources.
+      }
+    }
+
+    Future<void> loadSdcStatus() async {
+      try {
+        final WarrantyBatchStatusResponse res = await repo.getSdcBatchStatus(
+          _batchId,
+        );
+        if (mounted) setState(() => _sdcData = AsyncData(res));
+      } catch (e, st) {
+        if (mounted) setState(() => _sdcData = AsyncError(e, st));
+      }
+    }
+
+    Future<void> loadWarranty() async {
+      try {
+        final WarrantyBatchStatusResponse res = await repo
+            .getWarrantyBatchStatus(_batchId);
+        if (mounted) setState(() => _warrantyData = AsyncData(res));
+      } catch (e, st) {
+        if (mounted) setState(() => _warrantyData = AsyncError(e, st));
+      }
+    }
+
+    await Future.wait(<Future<void>>[
+      loadSummary(),
+      loadSdcStatus(),
+      if (detail.isWarrantyBatch) loadWarranty(),
+      if (!detail.isWarrantyBatch) _prefetchCertificateIds(),
+    ]);
+  }
+
+  /// Holder → certificate id, so tapping a record can open its SDC at once
+  /// instead of searching certificates one by one.
+  final Map<String, String> _certificateIdByUser = <String, String>{};
+
+  Future<void> _prefetchCertificateIds() async {
     try {
-      final List<VerificationBatchSummary> batches = await repo.getBatches();
-      final String batchId = _batchId.trim();
-      VerificationBatchSummary? summary;
-      for (final VerificationBatchSummary batch in batches) {
-        if (batch.batchId.trim() == batchId) {
-          summary = batch;
-          break;
+      final HolderSdcSharesResponse shares = await ref
+          .read(verificationRepositoryProvider)
+          .getHolderShares(_batchId);
+      for (final HolderSdcShareRow row in shares.holders) {
+        final String id = (row.certificateId ?? '').trim();
+        if (row.userId.trim().isNotEmpty && id.isNotEmpty) {
+          _certificateIdByUser[row.userId.trim()] = id;
         }
       }
-      if (mounted) setState(() => _batchSummary = summary);
-      _configurePolling(summary?.status);
     } catch (_) {
-      // Batch details and SDC status remain the primary sources.
-    }
-
-    try {
-      final WarrantyBatchStatusResponse res = await repo.getSdcBatchStatus(
-        _batchId,
-      );
-      if (mounted) setState(() => _sdcData = AsyncData(res));
-    } catch (e, st) {
-      if (mounted) setState(() => _sdcData = AsyncError(e, st));
-    }
-
-    if (!detail.isWarrantyBatch) return;
-
-    try {
-      final WarrantyBatchStatusResponse res = await repo.getWarrantyBatchStatus(
-        _batchId,
-      );
-      if (!mounted) return;
-      setState(() {
-        if (detail.isWarrantyBatch) {
-          _warrantyData = AsyncData(res);
-        } else {
-          _sdcData = AsyncData(res);
-        }
-      });
-    } on ApiException catch (e, st) {
-      if (!mounted) return;
-      setState(() {
-        if (detail.isWarrantyBatch) {
-          _warrantyData = AsyncError(e, st);
-        } else {
-          _sdcData = AsyncError(e, st);
-        }
-      });
-    } catch (e, st) {
-      if (!mounted) return;
-      setState(() {
-        if (detail.isWarrantyBatch) {
-          _warrantyData = AsyncError(e, st);
-        } else {
-          _sdcData = AsyncError(e, st);
-        }
-      });
+      // Optional speed-up; the regular lookup still works.
     }
   }
+
+  /// Record currently being opened (shows a spinner on its row).
+  String? _openingRecordId;
 
   void _configurePolling(String? status) {
     final String normalized = (status ?? '').trim().toLowerCase();
@@ -192,15 +198,22 @@ class _BatchTrackingDetailPageState
     }
     String resolvedPublicId = publicId.trim();
     if (resolvedPublicId.isEmpty) {
+      resolvedPublicId = _certificateIdByUser[recordId.trim()] ?? '';
+    }
+    if (resolvedPublicId.isEmpty) {
+      if (_openingRecordId != null) return;
+      setState(() => _openingRecordId = recordId);
       try {
         final VerificationRepository repo = ref.read(
           verificationRepositoryProvider,
         );
-        final WarrantyBatchStatusResponse status = await repo.getSdcBatchStatus(
-          _batchId,
-        );
+        // Reuse the status loaded with the page instead of asking again.
+        final WarrantyBatchStatusResponse status =
+            _sdcData.valueOrNull ?? await repo.getSdcBatchStatus(_batchId);
         _lastOpenSdcStatus = status;
-        if (mounted) setState(() => _sdcData = AsyncData(status));
+        if (mounted && _sdcData.valueOrNull == null) {
+          setState(() => _sdcData = AsyncData(status));
+        }
         final VerificationBatchDetailResponse? detail = _detailData.valueOrNull;
         final List<String> certificateIds =
             <String>{...status.certificateIds, ...?detail?.sdcCertificateIds}
@@ -213,33 +226,54 @@ class _BatchTrackingDetailPageState
         final String normalizedRecordId = recordId.trim();
         final String normalizedSearch = search.trim().toLowerCase();
         if (certificateIds.length == 1) resolvedPublicId = certificateIds.first;
-        for (final String certificateId in certificateIds) {
-          if (resolvedPublicId.isNotEmpty) break;
-          final SdcRecordDetailResponse detail = await repo.getSdcRecord(
-            publicId: certificateId,
-            instanceKey: 'de',
+        // Look certificates up a few at a time and stop at the first match
+        // (results are cached by the repository, so later taps are instant).
+        const int parallel = 6;
+        for (
+          int start = 0;
+          start < certificateIds.length && resolvedPublicId.isEmpty;
+          start += parallel
+        ) {
+          final List<String> chunk = certificateIds.sublist(
+            start,
+            math.min(start + parallel, certificateIds.length),
           );
-          if (isProductRecord &&
-              _certificateMatchesProduct(
-                detail,
-                normalizedRecordId,
-                normalizedSearch,
-              )) {
-            resolvedPublicId = certificateId;
-            break;
+          final List<SdcRecordDetailResponse?> details = await Future.wait(
+            chunk.map(
+              (String id) => repo
+                  .getSdcRecord(publicId: id, instanceKey: 'de')
+                  .then<SdcRecordDetailResponse?>((d) => d)
+                  .catchError((Object _) => null),
+            ),
+          );
+          for (int i = 0; i < chunk.length; i++) {
+            final SdcRecordDetailResponse? detail = details[i];
+            if (detail == null) continue;
+            final bool match = isProductRecord
+                ? _certificateMatchesProduct(
+                    detail,
+                    normalizedRecordId,
+                    normalizedSearch,
+                  )
+                : normalizedSearch.isNotEmpty &&
+                      _certificateMatchesHuman(detail, normalizedSearch);
+            if (match) {
+              resolvedPublicId = chunk[i];
+              break;
+            }
           }
-          if (!isProductRecord &&
-              normalizedSearch.isNotEmpty &&
-              _certificateMatchesHuman(detail, normalizedSearch)) {
-            resolvedPublicId = certificateId;
-            break;
-          }
+        }
+        if (resolvedPublicId.isNotEmpty && recordId.trim().isNotEmpty) {
+          _certificateIdByUser[recordId.trim()] = resolvedPublicId;
         }
       } on ApiException catch (e) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
         return;
+      } finally {
+        if (mounted) setState(() => _openingRecordId = null);
       }
     }
     if (!mounted) return;
@@ -250,8 +284,9 @@ class _BatchTrackingDetailPageState
               (status.pending > 0 || !status.done || status.ready == 0)
           ? 'The SDC is still being created. Please refresh in a moment.'
           : 'The SDC is ready, but the certificate ID is missing.';
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
       return;
     }
     context.push(
@@ -352,37 +387,32 @@ class _BatchTrackingDetailPageState
     return 'rejected_list.xlsx';
   }
 
+  /// Opens the preview sheet at once; it loads and parses the file itself.
   Future<void> _openRejectedListView(RejectedListInfo info) async {
-    try {
-      final VerificationRepository repo = ref.read(
-        verificationRepositoryProvider,
-      );
-      final VerificationBinaryResponse res = await repo.viewRejectedList(
-        _batchId,
-      );
-      if (!mounted) return;
-      final String fileName = _rejectedListFileName(info, res);
-      final Directory tempDir = await getTemporaryDirectory();
-      final File file = File('${tempDir.path}/$fileName');
-      await file.writeAsBytes(res.bytes, flush: true);
-      if (!mounted) return;
-      await _showRejectedListActions(
-        filePath: file.path,
-        fileName: fileName,
-        fileBytes: res.bytes,
-      );
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      _showRejectedListError(e);
-    } catch (e) {
-      debugPrint('[rejected-list] view failed: $e');
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Unable to open the rejected list right now.'),
-        ),
-      );
-    }
+    final VerificationRepository repo = ref.read(
+      verificationRepositoryProvider,
+    );
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (BuildContext context) => _RejectedListSheet(
+        info: info,
+        load: () => repo.viewRejectedList(_batchId),
+        fileNameFor: (VerificationBinaryResponse res) =>
+            _rejectedListFileName(info, res),
+        errorText: (Object e) => e is ApiException
+            ? switch (e.statusCode) {
+                404 => 'No rejected list is available for this batch.',
+                502 =>
+                  'The rejected list could not be retrieved. Please try again.',
+                _ => e.message,
+              }
+            : 'Unable to open the rejected list right now.',
+        onDownload: () => _downloadRejectedList(info),
+      ),
+    );
   }
 
   Future<void> _downloadRejectedList(RejectedListInfo info) async {
@@ -454,66 +484,9 @@ class _BatchTrackingDetailPageState
       502 => 'The rejected list could not be retrieved. Please try again.',
       _ => e.message,
     };
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  Future<void> _showRejectedListActions({
-    required String filePath,
-    required String fileName,
-    required Uint8List fileBytes,
-  }) async {
-    if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (BuildContext dialogContext) {
-        return AlertDialog(
-          title: const Text('Rejected list'),
-          content: Text('$fileName is ready to open.'),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () async {
-                try {
-                  await launchUrl(
-                    Uri.parse(filePath),
-                    mode: LaunchMode.externalApplication,
-                  );
-                } catch (e) {
-                  debugPrint('[rejected-list] open failed: $e');
-                }
-                if (dialogContext.mounted) {
-                  Navigator.of(dialogContext).pop();
-                }
-              },
-              child: const Text('Open file'),
-            ),
-            TextButton(
-              onPressed: () async {
-                try {
-                  await Share.shareXFiles(<XFile>[
-                    XFile.fromData(
-                      fileBytes,
-                      name: fileName,
-                      mimeType: _xlsxMime,
-                    ),
-                  ]);
-                } catch (e) {
-                  debugPrint('[rejected-list] share failed: $e');
-                }
-                if (dialogContext.mounted) {
-                  Navigator.of(dialogContext).pop();
-                }
-              },
-              child: const Text('Share file'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Close'),
-            ),
-          ],
-        );
-      },
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   bool get _isWarrantyMode {
@@ -533,6 +506,40 @@ class _BatchTrackingDetailPageState
               ? detail!.batchName.trim()
               : 'Batch ${_batchId.substring(0, _batchId.length.clamp(0, 10))}');
     const double navBarHeight = 71.016;
+    final double bottomPad =
+        AppSpacing.x6 + MediaQuery.viewPaddingOf(context).bottom + navBarHeight;
+
+    Widget errorView(Object err) => ListView(
+      padding: const EdgeInsets.all(AppSpacing.x4),
+      children: <Widget>[
+        const SizedBox(height: 40),
+        const Icon(
+          Icons.cloud_off_rounded,
+          size: 40,
+          color: AppColors.textTertiary,
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Unable to load batch',
+          textAlign: TextAlign.center,
+          style: BdText.sectionTitle,
+        ),
+        const SizedBox(height: 6),
+        Text(
+          err is ApiException ? err.message : 'Please try again.',
+          textAlign: TextAlign.center,
+          style: BdText.body,
+        ),
+        const SizedBox(height: 16),
+        Center(
+          child: FilledButton.icon(
+            onPressed: _load,
+            icon: const Icon(Icons.refresh_rounded),
+            label: const Text('Retry'),
+          ),
+        ),
+      ],
+    );
 
     return Scaffold(
       backgroundColor: AppColors.brandBlue,
@@ -547,340 +554,292 @@ class _BatchTrackingDetailPageState
             Expanded(
               child: DecoratedBox(
                 decoration: const BoxDecoration(
-                  color: Colors.white,
+                  color: _pageBg,
                   borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
                 ),
-                child: _isWarrantyMode
-                    ? _warrantyData.when(
-                        loading: () =>
-                            const Center(child: CircularProgressIndicator()),
-                        error: (Object err, _) => Padding(
-                          padding: const EdgeInsets.all(AppSpacing.x4),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Text(
-                                'Unable to load batch',
-                                style: AppTypography.display2,
-                              ),
-                              const SizedBox(height: AppSpacing.x2),
-                              Text(
-                                err.toString(),
-                                style: AppTypography.body2.copyWith(
-                                  color: AppColors.textSecondary,
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.x4),
-                              ElevatedButton.icon(
-                                onPressed: _load,
-                                icon: const Icon(Icons.refresh_rounded),
-                                label: const Text('Retry'),
-                              ),
-                            ],
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(26),
+                  ),
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    child: _isWarrantyMode
+                        ? _warrantyData.when(
+                            skipLoadingOnRefresh: true,
+                            skipLoadingOnReload: true,
+                            loading: () => const BatchDetailSkeleton(),
+                            error: (Object err, _) => errorView(err),
+                            data: (WarrantyBatchStatusResponse res) =>
+                                _warrantyBody(res, title, bottomPad),
+                          )
+                        : _detailData.when(
+                            skipLoadingOnRefresh: true,
+                            skipLoadingOnReload: true,
+                            loading: () => const BatchDetailSkeleton(),
+                            error: (Object err, _) => errorView(err),
+                            data: (VerificationBatchDetailResponse res) =>
+                                _verificationBody(res, title, bottomPad),
                           ),
-                        ),
-                        data: (WarrantyBatchStatusResponse res) {
-                          final VerificationBatchDetailResponse?
-                          warrantyDetail = _detailData.valueOrNull;
-                          final RejectedListInfo? rejectedList =
-                              warrantyDetail?.rejectedList;
-                          final bool sharedWithOrg =
-                              res.sharedWithOrg ||
-                              warrantyDetail?.sharedWithOrg == true ||
-                              _batchSummary?.sharedWithOrg == true;
-                          return RefreshIndicator(
-                            onRefresh: _load,
-                            child: ListView(
-                              physics: const BouncingScrollPhysics(),
-                              padding: EdgeInsets.fromLTRB(
-                                AppSpacing.x4,
-                                AppSpacing.x4,
-                                AppSpacing.x4,
-                                AppSpacing.x6 +
-                                    MediaQuery.viewPaddingOf(context).bottom +
-                                    navBarHeight,
-                              ),
-                              children: <Widget>[
-                                _WarrantyChrome(
-                                  res: res,
-                                  title: title,
-                                  sharedWithOrg: sharedWithOrg,
-                                ),
-                                if (rejectedList != null) ...<Widget>[
-                                  const SizedBox(height: AppSpacing.x3),
-                                  _RejectedListCard(
-                                    info: rejectedList,
-                                    onView: () =>
-                                        _openRejectedListView(rejectedList),
-                                    onDownload: () =>
-                                        _downloadRejectedList(rejectedList),
-                                  ),
-                                ],
-                                const SizedBox(height: AppSpacing.x3),
-                                SdcPartialApprovalSection(
-                                  batchId: _batchId,
-                                  batchUsers: const <VerificationUser>[],
-                                  isProductBatch: true,
-                                  nameById: <String, String>{
-                                    for (final WarrantyBatchProduct p
-                                        in res.products)
-                                      if (p.id.trim().isNotEmpty)
-                                        p.id.trim():
-                                            p.productName.trim().isNotEmpty
-                                            ? p.productName.trim()
-                                            : p.serialNumber.trim(),
-                                  },
-                                ),
-                                const SizedBox(height: AppSpacing.x4),
-                                const _SectionHeader(
-                                  title: 'PRODUCTS',
-                                  subtitle: 'Warranty records in this batch',
-                                ),
-                                const SizedBox(height: AppSpacing.x3),
-                                for (final MapEntry<int, WarrantyBatchProduct>
-                                    entry
-                                    in res.products
-                                        .asMap()
-                                        .entries) ...<Widget>[
-                                  _WarrantyProductTile(
-                                    product: entry.value,
-                                    isCertificateLocked: !sharedWithOrg,
-                                    onTap: !sharedWithOrg
-                                        ? null
-                                        : () => _openSdcRecord(
-                                            publicId:
-                                                entry.value.publicId
-                                                    .trim()
-                                                    .isNotEmpty
-                                                ? entry.value.publicId
-                                                : (entry.key <
-                                                          res
-                                                              .certificateIds
-                                                              .length
-                                                      ? res.certificateIds[entry
-                                                            .key]
-                                                      : ''),
-                                            search: entry.value.serialNumber,
-                                            orgId:
-                                                warrantyDetail?.sdcOrgId ?? '',
-                                            spaceId:
-                                                warrantyDetail?.sdcSpaceId ??
-                                                '',
-                                            sharedWithOrg: sharedWithOrg,
-                                            recordId: entry.value.id,
-                                            isProductRecord: true,
-                                          ),
-                                  ),
-                                  const SizedBox(height: AppSpacing.x2),
-                                ],
-                                if (res.products.isEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(
-                                      top: AppSpacing.x6,
-                                    ),
-                                    child: Center(
-                                      child: Text(
-                                        'No records found.',
-                                        style: AppTypography.body2.copyWith(
-                                          color: AppColors.textSecondary,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          );
-                        },
-                      )
-                    : _detailData.when(
-                        loading: () =>
-                            const Center(child: CircularProgressIndicator()),
-                        error: (Object err, _) => Padding(
-                          padding: const EdgeInsets.all(AppSpacing.x4),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Text(
-                                'Unable to load batch',
-                                style: AppTypography.display2,
-                              ),
-                              const SizedBox(height: AppSpacing.x2),
-                              Text(
-                                err.toString(),
-                                style: AppTypography.body2.copyWith(
-                                  color: AppColors.textSecondary,
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.x4),
-                              ElevatedButton.icon(
-                                onPressed: _load,
-                                icon: const Icon(Icons.refresh_rounded),
-                                label: const Text('Retry'),
-                              ),
-                            ],
-                          ),
-                        ),
-                        data: (VerificationBatchDetailResponse res) {
-                          final Map<String, int> derivedCounts =
-                              _deriveUserStatusCounts(res.users);
-                          final bool isProductBatch =
-                              res.batchType.trim().toLowerCase() == 'product';
-                          final bool hasGeneratedSdc = res.hasGeneratedSdc;
-                          final bool sharedWithOrg =
-                              res.sharedWithOrg ||
-                              _sdcData.valueOrNull?.sharedWithOrg == true ||
-                              _batchSummary?.sharedWithOrg == true;
-                          final int verifiedCount = _readProgressOrFallback(
-                            res.verificationProgress,
-                            'verified',
-                            derivedCounts['verified'] ?? 0,
-                          );
-                          final int failedCount = _readProgressOrFallback(
-                            res.verificationProgress,
-                            'failed',
-                            derivedCounts['failed'] ?? 0,
-                          );
-                          final int pendingCount = hasGeneratedSdc
-                              ? 0
-                              : _readProgressOrFallback(
-                                  res.verificationProgress,
-                                  'pending',
-                                  derivedCounts['pending'] ?? 0,
-                                );
-                          final int effectiveVerifiedCount = hasGeneratedSdc
-                              ? (res.totalUsers - failedCount)
-                                    .clamp(0, res.totalUsers)
-                                    .toInt()
-                              : verifiedCount;
-                          return RefreshIndicator(
-                            onRefresh: _load,
-                            child: ListView(
-                              physics: const BouncingScrollPhysics(),
-                              padding: EdgeInsets.fromLTRB(
-                                AppSpacing.x4,
-                                AppSpacing.x4,
-                                AppSpacing.x4,
-                                AppSpacing.x6 +
-                                    MediaQuery.viewPaddingOf(context).bottom +
-                                    navBarHeight,
-                              ),
-                              children: <Widget>[
-                                _VerificationChrome(
-                                  title: title,
-                                  verified: effectiveVerifiedCount,
-                                  pending: pendingCount,
-                                  failed: failedCount,
-                                  total: res.totalUsers,
-                                  sharedWithOrg: sharedWithOrg,
-                                ),
-                                if (!isProductBatch &&
-                                    !res.isWarrantyBatch) ...<Widget>[
-                                  const SizedBox(height: AppSpacing.x3),
-                                  CertificateAccessSection(
-                                    batchId: _batchId,
-                                    credentialVisibility:
-                                        res.credentialVisibility,
-                                    batchUsers: res.users,
-                                    onModeChanged: _load,
-                                    collapsible: true,
-                                  ),
-                                ],
-                                if (res.sharedWithOrg &&
-                                    res.hasSdcStatus) ...<Widget>[
-                                  const SizedBox(height: AppSpacing.x3),
-                                  HolderSdcSharingSection(batchId: _batchId),
-                                ],
-                                if (res.batchType.trim().toLowerCase() ==
-                                        'human' &&
-                                    sharedWithOrg) ...<Widget>[
-                                  const SizedBox(height: AppSpacing.x3),
-                                  SdcEmailSharingSection(batchId: _batchId),
-                                ],
-                                if (res.rejectedList != null) ...<Widget>[
-                                  const SizedBox(height: AppSpacing.x3),
-                                  _RejectedListCard(
-                                    info: res.rejectedList!,
-                                    onView: () => _openRejectedListView(
-                                      res.rejectedList!,
-                                    ),
-                                    onDownload: () => _downloadRejectedList(
-                                      res.rejectedList!,
-                                    ),
-                                  ),
-                                ],
-                                const SizedBox(height: AppSpacing.x3),
-                                if (!isProductBatch && !res.isWarrantyBatch)
-                                  PartialSdcAuthorizationSection(
-                                    batchId: _batchId,
-                                    users: res.users,
-                                  ),
-                                const SizedBox(height: AppSpacing.x3),
-                                const _SectionHeader(
-                                  title: 'RECORDS',
-                                  subtitle: 'Items in this batch',
-                                ),
-                                const SizedBox(height: AppSpacing.x3),
-                                for (final MapEntry<int, VerificationUser> entry
-                                    in res.users.asMap().entries) ...<Widget>[
-                                  _UserTile(
-                                    user: entry.value,
-                                    batchIsTerminal: hasGeneratedSdc,
-                                    isProductRecord: isProductBatch,
-                                    isCertificateLocked: !sharedWithOrg,
-                                    onTap: !sharedWithOrg
-                                        ? null
-                                        : () {
-                                            final String orgId =
-                                                detail?.sdcOrgId ?? '';
-                                            final String spaceId =
-                                                detail?.sdcSpaceId ?? '';
-                                            final VerificationUser u =
-                                                entry.value;
-                                            final String searchTerm =
-                                                isProductBatch
-                                                ? u.productName.trim()
-                                                : u.fullName.trim();
-                                            final String publicId = u.publicId
-                                                .trim();
-                                            debugPrint(
-                                              '[org-flow] sdc record tap batch=${_batchId.trim()} publicId=$publicId orgId=$orgId spaceId=$spaceId active=1 page=1 pageSize=30 search=$searchTerm',
-                                            );
-                                            _openSdcRecord(
-                                              publicId: publicId,
-                                              orgId: orgId,
-                                              spaceId: spaceId,
-                                              sharedWithOrg: sharedWithOrg,
-                                              search: searchTerm,
-                                              recordId: u.id,
-                                              isProductRecord: isProductBatch,
-                                            );
-                                          },
-                                  ),
-                                  const SizedBox(height: AppSpacing.x2),
-                                ],
-                                if (res.users.isEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(
-                                      top: AppSpacing.x6,
-                                    ),
-                                    child: Center(
-                                      child: Text(
-                                        'No records found.',
-                                        style: AppTypography.body2.copyWith(
-                                          color: AppColors.textSecondary,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
+                  ),
+                ),
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  static const Color _pageBg = Color(0xFFF7F9FC);
+
+  Widget _warrantyBody(
+    WarrantyBatchStatusResponse res,
+    String title,
+    double bottomPad,
+  ) {
+    final VerificationBatchDetailResponse? warrantyDetail =
+        _detailData.valueOrNull;
+    final RejectedListInfo? rejectedList = warrantyDetail?.rejectedList;
+    final bool sharedWithOrg =
+        res.sharedWithOrg ||
+        warrantyDetail?.sharedWithOrg == true ||
+        _batchSummary?.sharedWithOrg == true;
+    return RefreshIndicator(
+      onRefresh: () => _load(silent: true),
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
+        slivers: <Widget>[
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.x4,
+              AppSpacing.x4,
+              AppSpacing.x4,
+              0,
+            ),
+            sliver: SliverList.list(
+              children: <Widget>[
+                _WarrantyChrome(
+                  res: res,
+                  title: title,
+                  sharedWithOrg: sharedWithOrg,
+                ),
+                if (rejectedList != null) ...<Widget>[
+                  const SizedBox(height: 10),
+                  _RejectedListCard(
+                    info: rejectedList,
+                    onView: () => _openRejectedListView(rejectedList),
+                    onDownload: () => _downloadRejectedList(rejectedList),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                SdcPartialApprovalSection(
+                  batchId: _batchId,
+                  batchUsers: const <VerificationUser>[],
+                  isProductBatch: true,
+                  nameById: <String, String>{
+                    for (final WarrantyBatchProduct p in res.products)
+                      if (p.id.trim().isNotEmpty)
+                        p.id.trim(): p.productName.trim().isNotEmpty
+                            ? p.productName.trim()
+                            : p.serialNumber.trim(),
+                  },
+                ),
+                const SizedBox(height: 22),
+                _SectionHeader(
+                  title: 'PRODUCTS',
+                  subtitle: '${res.products.length} warranty records',
+                ),
+                const SizedBox(height: 10),
+              ],
+            ),
+          ),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.x4,
+              0,
+              AppSpacing.x4,
+              bottomPad,
+            ),
+            sliver: res.products.isEmpty
+                ? const SliverToBoxAdapter(child: _EmptyRecords())
+                : SliverList.separated(
+                    itemCount: res.products.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (BuildContext context, int i) {
+                      final WarrantyBatchProduct product = res.products[i];
+                      return _WarrantyProductTile(
+                        product: product,
+                        isCertificateLocked: !sharedWithOrg,
+                        onTap: !sharedWithOrg
+                            ? null
+                            : () => _openSdcRecord(
+                                publicId: product.publicId.trim().isNotEmpty
+                                    ? product.publicId
+                                    : (i < res.certificateIds.length
+                                          ? res.certificateIds[i]
+                                          : ''),
+                                search: product.serialNumber,
+                                orgId: warrantyDetail?.sdcOrgId ?? '',
+                                spaceId: warrantyDetail?.sdcSpaceId ?? '',
+                                sharedWithOrg: sharedWithOrg,
+                                recordId: product.id,
+                                isProductRecord: true,
+                              ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _verificationBody(
+    VerificationBatchDetailResponse res,
+    String title,
+    double bottomPad,
+  ) {
+    final Map<String, int> derivedCounts = _deriveUserStatusCounts(res.users);
+    final bool isProductBatch = res.batchType.trim().toLowerCase() == 'product';
+    final bool isHumanBatch = !isProductBatch && !res.isWarrantyBatch;
+    final bool hasGeneratedSdc = res.hasGeneratedSdc;
+    final bool sharedWithOrg =
+        res.sharedWithOrg ||
+        _sdcData.valueOrNull?.sharedWithOrg == true ||
+        _batchSummary?.sharedWithOrg == true;
+    final int verifiedCount = _readProgressOrFallback(
+      res.verificationProgress,
+      'verified',
+      derivedCounts['verified'] ?? 0,
+    );
+    final int failedCount = _readProgressOrFallback(
+      res.verificationProgress,
+      'failed',
+      derivedCounts['failed'] ?? 0,
+    );
+    final int pendingCount = hasGeneratedSdc
+        ? 0
+        : _readProgressOrFallback(
+            res.verificationProgress,
+            'pending',
+            derivedCounts['pending'] ?? 0,
+          );
+    final int effectiveVerifiedCount = hasGeneratedSdc
+        ? (res.totalUsers - failedCount).clamp(0, res.totalUsers).toInt()
+        : verifiedCount;
+    const SizedBox gap = SizedBox(height: 10);
+
+    return RefreshIndicator(
+      onRefresh: () => _load(silent: true),
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
+        slivers: <Widget>[
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.x4,
+              AppSpacing.x4,
+              AppSpacing.x4,
+              0,
+            ),
+            sliver: SliverList.list(
+              children: <Widget>[
+                _VerificationChrome(
+                  title: title,
+                  verified: effectiveVerifiedCount,
+                  pending: pendingCount,
+                  failed: failedCount,
+                  total: res.totalUsers,
+                  sharedWithOrg: sharedWithOrg,
+                ),
+                const SizedBox(height: 18),
+                // Sharing first, then access and authorization.
+                if (res.batchType.trim().toLowerCase() == 'human' &&
+                    sharedWithOrg) ...<Widget>[
+                  SdcEmailSharingSection(batchId: _batchId),
+                  gap,
+                ],
+                if (res.sharedWithOrg && res.hasSdcStatus) ...<Widget>[
+                  HolderSdcSharingSection(batchId: _batchId),
+                  gap,
+                ],
+                if (isHumanBatch) ...<Widget>[
+                  CertificateAccessSection(
+                    batchId: _batchId,
+                    credentialVisibility: res.credentialVisibility,
+                    batchUsers: res.users,
+                    onModeChanged: () => _load(silent: true),
+                    collapsible: true,
+                  ),
+                  gap,
+                ],
+                if (isHumanBatch) ...<Widget>[
+                  PartialSdcAuthorizationSection(
+                    batchId: _batchId,
+                    users: res.users,
+                  ),
+                  gap,
+                ],
+                if (res.rejectedList != null) ...<Widget>[
+                  _RejectedListCard(
+                    info: res.rejectedList!,
+                    onView: () => _openRejectedListView(res.rejectedList!),
+                    onDownload: () => _downloadRejectedList(res.rejectedList!),
+                  ),
+                  gap,
+                ],
+                const SizedBox(height: 12),
+                _SectionHeader(
+                  title: 'RECORDS',
+                  subtitle:
+                      '${res.users.length} ${isProductBatch ? 'item' : 'holder'}'
+                      '${res.users.length == 1 ? '' : 's'} in this batch',
+                ),
+                const SizedBox(height: 10),
+              ],
+            ),
+          ),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.x4,
+              0,
+              AppSpacing.x4,
+              bottomPad,
+            ),
+            sliver: res.users.isEmpty
+                ? const SliverToBoxAdapter(child: _EmptyRecords())
+                : SliverList.separated(
+                    itemCount: res.users.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (BuildContext context, int i) {
+                      final VerificationUser u = res.users[i];
+                      return _UserTile(
+                        user: u,
+                        batchIsTerminal: hasGeneratedSdc,
+                        isProductRecord: isProductBatch,
+                        isCertificateLocked: !sharedWithOrg,
+                        opening: _openingRecordId == u.id,
+                        onTap: !sharedWithOrg
+                            ? null
+                            : () => _openSdcRecord(
+                                publicId: u.publicId.trim(),
+                                orgId: res.sdcOrgId,
+                                spaceId: res.sdcSpaceId,
+                                sharedWithOrg: sharedWithOrg,
+                                search: isProductBatch
+                                    ? u.productName.trim()
+                                    : u.fullName.trim(),
+                                recordId: u.id,
+                                isProductRecord: isProductBatch,
+                              ),
+                      );
+                    },
+                  ),
+          ),
+        ],
       ),
     );
   }
@@ -995,13 +954,7 @@ class _SealHeader extends StatelessWidget {
           textAlign: TextAlign.center,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontFamily: 'Inter',
-            color: AppColors.textPrimary,
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.3,
-          ),
+          style: BdText.pageTitle,
         ),
       ],
     );
@@ -1091,13 +1044,7 @@ class _NoteCard extends StatelessWidget {
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(
-                fontFamily: 'Inter',
-                color: AppColors.textPrimary,
-                fontSize: 13.5,
-                height: 1.38,
-                fontWeight: FontWeight.w500,
-              ),
+              style: BdText.body.copyWith(color: AppColors.textPrimary),
             ),
           ),
         ],
@@ -1140,24 +1087,15 @@ class _ProgressCard extends StatelessWidget {
                         stats[i].value,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontFamily: 'Inter',
-                          color: AppColors.textPrimary,
-                          fontSize: 19,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -0.5,
-                        ),
+                        style: BdText.metricValue,
                       ),
                       const SizedBox(height: 4),
                       Text(
                         stats[i].label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontFamily: 'Inter',
-                          color: AppColors.textSecondary,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
+                        style: BdText.meta.copyWith(
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ],
@@ -1174,161 +1112,6 @@ class _ProgressCard extends StatelessWidget {
               backgroundColor: AppColors.divider.withValues(alpha: 0.5),
               valueColor: AlwaysStoppedAnimation<Color>(barColor),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SummaryRowData {
-  const _SummaryRowData({
-    required this.label,
-    required this.value,
-    this.isTotal = false,
-  });
-
-  final String label;
-  final String value;
-  final bool isTotal;
-}
-
-void _showSummarySheet(
-  BuildContext context, {
-  required String title,
-  required List<_SummaryRowData> rows,
-}) {
-  showModalBottomSheet<void>(
-    context: context,
-    backgroundColor: Colors.transparent,
-    builder: (_) {
-      final double inset = MediaQuery.paddingOf(context).bottom;
-      return Container(
-        padding: EdgeInsets.fromLTRB(20, 14, 20, 18 + inset),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Center(
-              child: Container(
-                width: 42,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE0E0E0),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              title,
-              style: const TextStyle(
-                fontFamily: 'Inter',
-                color: AppColors.textPrimary,
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.2,
-              ),
-            ),
-            const SizedBox(height: 14),
-            for (int i = 0; i < rows.length; i++) ...<Widget>[
-              if (i != 0 && rows[i].isTotal)
-                const Divider(height: 28, color: AppColors.divider),
-              if (i != 0 && !rows[i].isTotal) const SizedBox(height: 10),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      rows[i].label,
-                      style: TextStyle(
-                        fontFamily: 'Inter',
-                        color: rows[i].isTotal
-                            ? AppColors.textPrimary
-                            : AppColors.textSecondary,
-                        fontSize: rows[i].isTotal ? 15 : 13.5,
-                        fontWeight: rows[i].isTotal
-                            ? FontWeight.w800
-                            : FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    rows[i].value,
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      color: AppColors.textPrimary,
-                      fontSize: rows[i].isTotal ? 16 : 14,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.2,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      );
-    },
-  );
-}
-
-class _ActionRow extends StatelessWidget {
-  const _ActionRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Row(
-        children: <Widget>[
-          Icon(icon, color: AppColors.brandBlue, size: 22),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontFamily: 'Inter',
-                    color: AppColors.textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.2,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  subtitle,
-                  style: const TextStyle(
-                    fontFamily: 'Inter',
-                    color: AppColors.textTertiary,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const Icon(
-            LucideIcons.chevronRight,
-            color: AppColors.textTertiary,
-            size: 20,
           ),
         ],
       ),
@@ -1377,6 +1160,7 @@ class _WarrantyChrome extends StatelessWidget {
             _ProgressStat(label: 'Approved', value: '${res.approved}'),
             _ProgressStat(label: 'Pending', value: '${res.pending}'),
             _ProgressStat(label: 'Rejected', value: '${res.rejected}'),
+            _ProgressStat(label: 'Total', value: '$total'),
           ],
           fraction: total == 0 ? 0 : res.approved / total,
           barColor: style.color,
@@ -1387,28 +1171,6 @@ class _WarrantyChrome extends StatelessWidget {
           const SizedBox(height: AppSpacing.x3),
           const _SharingGateBanner(),
         ],
-        const SizedBox(height: AppSpacing.x3),
-        _DetailCard(
-          child: _ActionRow(
-            icon: LucideIcons.receiptText,
-            title: 'View summary',
-            subtitle: 'See the full batch breakdown',
-            onTap: () => _showSummarySheet(
-              context,
-              title: 'Batch summary',
-              rows: <_SummaryRowData>[
-                _SummaryRowData(label: 'Approved', value: '${res.approved}'),
-                _SummaryRowData(label: 'Pending', value: '${res.pending}'),
-                _SummaryRowData(label: 'Rejected', value: '${res.rejected}'),
-                _SummaryRowData(
-                  label: 'Total products',
-                  value: '$total',
-                  isTotal: true,
-                ),
-              ],
-            ),
-          ),
-        ),
       ],
     );
   }
@@ -1459,39 +1221,19 @@ class _VerificationChrome extends StatelessWidget {
             _ProgressStat(label: 'Verified', value: '$verified'),
             _ProgressStat(label: 'Pending', value: '$pending'),
             _ProgressStat(label: 'Failed', value: '$failed'),
+            _ProgressStat(label: 'Total', value: '$total'),
           ],
           fraction: total == 0 ? 0 : verified / total,
           barColor: style.color,
         ),
-        const SizedBox(height: AppSpacing.x3),
-        if (status != _DetailStatus.complete)
+        if (status != _DetailStatus.complete) ...<Widget>[
+          const SizedBox(height: AppSpacing.x3),
           _NoteCard(status: status, text: note),
+        ],
         if (!sharedWithOrg) ...<Widget>[
           const SizedBox(height: AppSpacing.x3),
           const _SharingGateBanner(),
         ],
-        const SizedBox(height: AppSpacing.x3),
-        _DetailCard(
-          child: _ActionRow(
-            icon: LucideIcons.receiptText,
-            title: 'View summary',
-            subtitle: 'See the full batch breakdown',
-            onTap: () => _showSummarySheet(
-              context,
-              title: 'Batch summary',
-              rows: <_SummaryRowData>[
-                _SummaryRowData(label: 'Verified', value: '$verified'),
-                _SummaryRowData(label: 'Pending', value: '$pending'),
-                _SummaryRowData(label: 'Failed', value: '$failed'),
-                _SummaryRowData(
-                  label: 'Total records',
-                  value: '$total',
-                  isTotal: true,
-                ),
-              ],
-            ),
-          ),
-        ),
       ],
     );
   }
@@ -1547,8 +1289,7 @@ class _RejectedListCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final String subtitle = _subtitle;
-    return TMZCard(
-      padding: const EdgeInsets.all(AppSpacing.x4),
+    return BdCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -1561,32 +1302,14 @@ class _RejectedListCard extends StatelessWidget {
                 size: 20,
               ),
               const SizedBox(width: AppSpacing.x2),
-              const Expanded(
-                child: Text(
-                  'Rejected List',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 15,
-                    height: 20 / 15,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
+              Expanded(
+                child: Text('Rejected list', style: BdText.sectionTitle),
               ),
             ],
           ),
           if (subtitle.isNotEmpty) ...<Widget>[
             const SizedBox(height: 4),
-            Text(
-              subtitle,
-              style: const TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 12,
-                height: 16 / 12,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textSecondary,
-              ),
-            ),
+            Text(subtitle, style: BdText.meta),
           ],
           if (info.rejectedByType.isNotEmpty) ...<Widget>[
             const SizedBox(height: AppSpacing.x3),
@@ -1655,13 +1378,29 @@ class _RejectedTypeChip extends StatelessWidget {
       ),
       child: Text(
         '$label • $count',
-        style: const TextStyle(
-          fontFamily: 'Inter',
-          fontSize: 11,
-          height: 15 / 11,
-          fontWeight: FontWeight.w600,
-          color: Color(0xFFB91C1C),
-        ),
+        style: BdText.pill.copyWith(color: AppColors.danger),
+      ),
+    );
+  }
+}
+
+class _EmptyRecords extends StatelessWidget {
+  const _EmptyRecords();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.x6),
+      child: Column(
+        children: <Widget>[
+          const Icon(
+            Icons.inbox_outlined,
+            size: 32,
+            color: AppColors.textTertiary,
+          ),
+          const SizedBox(height: 8),
+          Text('No records found.', style: BdText.body),
+        ],
       ),
     );
   }
@@ -1678,28 +1417,9 @@ class _SectionHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text(
-          title,
-          style: const TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 12,
-            height: 17.750728607177734 / 12,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 1.1833819150924683,
-            color: Color(0xFF323232),
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          subtitle,
-          style: const TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 14,
-            height: 20 / 14,
-            fontWeight: FontWeight.w500,
-            color: AppColors.textSecondary,
-          ),
-        ),
+        Text(title, style: BdText.overline),
+        const SizedBox(height: 2),
+        Text(subtitle, style: BdText.meta),
       ],
     );
   }
@@ -1723,15 +1443,12 @@ class _SharingGateBanner extends StatelessWidget {
         children: <Widget>[
           const Icon(Icons.lock_rounded, color: Color(0xFFF59E0B), size: 20),
           const SizedBox(width: AppSpacing.x3),
-          const Expanded(
+          Expanded(
             child: Text(
               'Certificates not yet shared with your organization.',
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 13,
-                height: 18 / 13,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF7C2D12),
+              style: BdText.body.copyWith(
+                fontWeight: FontWeight.w500,
+                color: const Color(0xFF7C2D12),
               ),
             ),
           ),
@@ -1747,6 +1464,7 @@ class _UserTile extends StatelessWidget {
     required this.batchIsTerminal,
     required this.isProductRecord,
     required this.isCertificateLocked,
+    this.opening = false,
     this.onTap,
   });
 
@@ -1754,6 +1472,9 @@ class _UserTile extends StatelessWidget {
   final bool batchIsTerminal;
   final bool isProductRecord;
   final bool isCertificateLocked;
+
+  /// The SDC for this row is being looked up.
+  final bool opening;
   final VoidCallback? onTap;
 
   @override
@@ -1786,19 +1507,16 @@ class _UserTile extends StatelessWidget {
 
     return Opacity(
       opacity: isCertificateLocked ? 0.52 : 1,
-      child: TMZCard(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.x3,
-          vertical: AppSpacing.x2,
-        ),
-        onTap: onTap,
+      child: BdCard(
+        padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+        onTap: opening ? null : onTap,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: <Widget>[
             ClipOval(
               child: Container(
-                width: 36,
-                height: 36,
+                width: 40,
+                height: 40,
                 color: const Color(0xFFEAF2FF),
                 child: photoUrl == null
                     ? Icon(
@@ -1811,6 +1529,7 @@ class _UserTile extends StatelessWidget {
                     : Image.network(
                         photoUrl,
                         fit: BoxFit.cover,
+                        cacheWidth: 120,
                         errorBuilder:
                             (
                               BuildContext context,
@@ -1831,7 +1550,6 @@ class _UserTile extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  const SizedBox(height: 6),
                   Row(
                     children: <Widget>[
                       Flexible(
@@ -1840,13 +1558,7 @@ class _UserTile extends StatelessWidget {
                           textAlign: TextAlign.left,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 14,
-                            height: 18 / 14,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary,
-                          ),
+                          style: BdText.rowTitle,
                         ),
                       ),
                       if (serial.isNotEmpty) ...<Widget>[
@@ -1862,13 +1574,7 @@ class _UserTile extends StatelessWidget {
                       textAlign: TextAlign.left,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 11,
-                        height: 15 / 11,
-                        fontWeight: FontWeight.w400,
-                        color: AppColors.textSecondary,
-                      ),
+                      style: BdText.meta,
                     ),
                   const SizedBox(height: 4),
                   Row(
@@ -1883,11 +1589,20 @@ class _UserTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: AppSpacing.x2),
-            Icon(
-              isCertificateLocked
-                  ? Icons.lock_outline_rounded
-                  : Icons.chevron_right_rounded,
-              color: AppColors.textTertiary,
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: opening
+                  ? const Padding(
+                      padding: EdgeInsets.all(3),
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(
+                      isCertificateLocked
+                          ? Icons.lock_outline_rounded
+                          : Icons.chevron_right_rounded,
+                      color: AppColors.textTertiary,
+                    ),
             ),
           ],
         ),
@@ -1954,13 +1669,7 @@ class _BatchSerialPill extends StatelessWidget {
         serial,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          fontFamily: 'Inter',
-          fontSize: 11,
-          height: 14 / 11,
-          fontWeight: FontWeight.w700,
-          color: AppColors.deepNavy,
-        ),
+        style: BdText.pill.copyWith(color: AppColors.deepNavy),
       ),
     );
   }
@@ -1985,9 +1694,8 @@ class _WarrantyProductTile extends StatelessWidget {
 
     return Opacity(
       opacity: isCertificateLocked ? 0.52 : 1,
-      child: TMZCard(
+      child: BdCard(
         onTap: onTap,
-        padding: const EdgeInsets.all(AppSpacing.x4),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -2000,13 +1708,7 @@ class _WarrantyProductTile extends StatelessWidget {
                         : product.productName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 16,
-                      height: 22 / 16,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
-                    ),
+                    style: BdText.rowTitle,
                   ),
                 ),
                 const SizedBox(width: AppSpacing.x2),
@@ -2043,22 +1745,12 @@ class _StatusBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: style.bg,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: style.fg.withAlpha(30)),
+        borderRadius: BorderRadius.circular(999),
       ),
-      child: Text(
-        label.toUpperCase(),
-        style: const TextStyle(
-          fontFamily: 'Inter',
-          fontSize: 11,
-          height: 15 / 11,
-          fontWeight: FontWeight.w900,
-          letterSpacing: 0.8,
-        ).copyWith(color: style.fg),
-      ),
+      child: Text(label, style: BdText.pill.copyWith(color: style.fg)),
     );
   }
 }
@@ -2082,4 +1774,510 @@ class _StatusStyle {
       fg = AppColors.warning;
 
   const _StatusStyle.failed() : bg = AppColors.dangerBg, fg = AppColors.error;
+}
+
+/// Rows of the first sheet as text (runs in a background isolate).
+List<List<String>> _parseRejectedXlsx(Uint8List bytes) {
+  final xl.Excel book = xl.Excel.decodeBytes(bytes);
+  if (book.tables.isEmpty) return const <List<String>>[];
+  final xl.Sheet sheet = book.tables.values.first;
+  final List<List<String>> rows = <List<String>>[];
+  for (final List<xl.Data?> row in sheet.rows) {
+    final List<String> cells = <String>[
+      for (final xl.Data? cell in row) (cell?.value?.toString() ?? '').trim(),
+    ];
+    if (cells.every((String c) => c.isEmpty)) continue;
+    rows.add(cells);
+    if (rows.length > 5000) break;
+  }
+  return rows;
+}
+
+/// Bottom sheet that previews the rejected list as a table, with search,
+/// Share and Download.
+class _RejectedListSheet extends StatefulWidget {
+  const _RejectedListSheet({
+    required this.info,
+    required this.load,
+    required this.fileNameFor,
+    required this.errorText,
+    required this.onDownload,
+  });
+
+  final RejectedListInfo info;
+  final Future<VerificationBinaryResponse> Function() load;
+  final String Function(VerificationBinaryResponse res) fileNameFor;
+  final String Function(Object error) errorText;
+  final VoidCallback onDownload;
+
+  @override
+  State<_RejectedListSheet> createState() => _RejectedListSheetState();
+}
+
+class _RejectedListSheetState extends State<_RejectedListSheet> {
+  static const String _xlsxMime =
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+  bool _loading = true;
+  String? _error;
+  Uint8List? _bytes;
+  String _fileName = 'rejected_list.xlsx';
+  List<String> _header = const <String>[];
+  List<List<String>> _rows = const <List<String>>[];
+  List<double> _widths = const <double>[];
+  String _query = '';
+  bool _sharing = false;
+  final ScrollController _horizontal = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _fetch();
+  }
+
+  @override
+  void dispose() {
+    _horizontal.dispose();
+    super.dispose();
+  }
+
+  Future<void> _fetch() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final VerificationBinaryResponse res = await widget.load();
+      final List<List<String>> parsed = await compute(
+        _parseRejectedXlsx,
+        res.bytes,
+      ).catchError((Object _) => const <List<String>>[]);
+      if (!mounted) return;
+      final int columns = parsed.fold<int>(
+        0,
+        (int m, List<String> r) => math.max(m, r.length),
+      );
+      List<String> pad(List<String> r) => <String>[
+        ...r,
+        for (int i = r.length; i < columns; i++) '',
+      ];
+      final List<String> header = parsed.isEmpty
+          ? const <String>[]
+          : pad(parsed.first);
+      final List<List<String>> body = parsed.length < 2
+          ? const <List<String>>[]
+          : parsed.skip(1).map(pad).toList();
+      setState(() {
+        _bytes = res.bytes;
+        _fileName = widget.fileNameFor(res);
+        _header = header;
+        _rows = body;
+        _widths = <double>[
+          for (int c = 0; c < columns; c++) _columnWidth(header, body, c),
+        ];
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = widget.errorText(e);
+        _loading = false;
+      });
+    }
+  }
+
+  /// Width from the header and the first rows, kept within readable bounds.
+  static double _columnWidth(
+    List<String> header,
+    List<List<String>> rows,
+    int c,
+  ) {
+    int longest = c < header.length ? header[c].length : 0;
+    for (final List<String> r in rows.take(40)) {
+      if (c < r.length) longest = math.max(longest, r[c].length);
+    }
+    return (longest * 7.5 + 28).clamp(96, 260).toDouble();
+  }
+
+  List<List<String>> get _visibleRows {
+    final String q = _query.trim().toLowerCase();
+    if (q.isEmpty) return _rows;
+    return _rows
+        .where(
+          (List<String> r) => r.any((String c) => c.toLowerCase().contains(q)),
+        )
+        .toList();
+  }
+
+  Future<void> _share() async {
+    final Uint8List? bytes = _bytes;
+    if (bytes == null || _sharing) return;
+    setState(() => _sharing = true);
+    try {
+      await Share.shareXFiles(<XFile>[
+        XFile.fromData(bytes, name: _fileName, mimeType: _xlsxMime),
+      ]);
+    } catch (e) {
+      debugPrint('[rejected-list] share failed: $e');
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final int total = widget.info.totalRejectedUsers > 0
+        ? widget.info.totalRejectedUsers
+        : _rows.length;
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.85,
+      minChildSize: 0.5,
+      maxChildSize: 0.95,
+      builder: (BuildContext context, ScrollController _) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            const SizedBox(height: 10),
+            Center(
+              child: Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.divider,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 8, 4),
+              child: Row(
+                children: <Widget>[
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppColors.dangerBg,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.person_off_outlined,
+                      color: AppColors.danger,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text('Rejected list', style: BdText.sectionTitle),
+                        Text(
+                          _loading
+                              ? 'Loading…'
+                              : '$total rejected · $_fileName',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: BdText.meta,
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            if (widget.info.rejectedByType.isNotEmpty)
+              SizedBox(
+                height: 40,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(20, 6, 20, 6),
+                  children: <Widget>[
+                    for (final RejectedListByTypeItem item
+                        in widget.info.rejectedByType)
+                      if (item.verificationTypeName.trim().isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: BdPill(
+                            label:
+                                '${item.verificationTypeName} · ${item.rejectedCount}',
+                            color: AppColors.danger,
+                          ),
+                        ),
+                  ],
+                ),
+              ),
+            Expanded(child: _body()),
+            Container(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                12,
+                16,
+                12 + MediaQuery.paddingOf(context).bottom,
+              ),
+              decoration: const BoxDecoration(
+                border: Border(top: BorderSide(color: AppColors.divider)),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _bytes == null || _sharing ? null : _share,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.brandBlue,
+                        side: const BorderSide(color: AppColors.border),
+                        minimumSize: const Size.fromHeight(46),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        textStyle: BdText.button,
+                      ),
+                      icon: const Icon(Icons.ios_share_rounded, size: 18),
+                      label: const Text('Share'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).pop();
+                        widget.onDownload();
+                      },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.brandBlue,
+                        minimumSize: const Size.fromHeight(46),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        textStyle: BdText.button,
+                      ),
+                      icon: const Icon(Icons.download_rounded, size: 18),
+                      label: const Text('Download'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _body() {
+    if (_loading) {
+      return ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+        children: <Widget>[
+          BdShimmer(
+            child: Column(
+              children: <Widget>[
+                const BdBone(height: 40, radius: 12),
+                const SizedBox(height: 12),
+                const BdBone(height: 36, radius: 10),
+                for (int i = 0; i < 8; i++) ...const <Widget>[
+                  SizedBox(height: 8),
+                  BdBone(height: 30, radius: 6),
+                ],
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const Icon(
+                Icons.cloud_off_rounded,
+                size: 36,
+                color: AppColors.textTertiary,
+              ),
+              const SizedBox(height: 10),
+              Text(_error!, textAlign: TextAlign.center, style: BdText.body),
+              const SizedBox(height: 12),
+              TextButton.icon(
+                onPressed: _fetch,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Try again'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (_header.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const Icon(
+                Icons.table_view_outlined,
+                size: 36,
+                color: AppColors.textTertiary,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'The preview isn’t available for this file. Share or '
+                'download it to open it in a spreadsheet app.',
+                textAlign: TextAlign.center,
+                style: BdText.body,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final List<List<String>> rows = _visibleRows;
+    final double tableWidth =
+        48 + _widths.fold<double>(0, (double a, double b) => a + b);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          SizedBox(
+            height: 40,
+            child: TextField(
+              onChanged: (String v) => setState(() => _query = v),
+              style: BdText.body.copyWith(color: AppColors.textPrimary),
+              decoration: InputDecoration(
+                hintText: 'Search name, email or reason',
+                hintStyle: BdText.body.copyWith(color: AppColors.textTertiary),
+                prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
+                filled: true,
+                fillColor: const Color(0xFFF4F6FA),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.divider),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Scrollbar(
+                controller: _horizontal,
+                thumbVisibility: true,
+                child: SingleChildScrollView(
+                  controller: _horizontal,
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(
+                    width: tableWidth,
+                    child: Column(
+                      children: <Widget>[
+                        _row(-1, _header, header: true),
+                        Expanded(
+                          child: rows.isEmpty
+                              ? Center(
+                                  child: Text(
+                                    'No rows match "$_query".',
+                                    style: BdText.body,
+                                  ),
+                                )
+                              : ListView.builder(
+                                  padding: EdgeInsets.zero,
+                                  itemExtent: 44,
+                                  itemCount: rows.length,
+                                  itemBuilder: (BuildContext context, int i) =>
+                                      _row(i, rows[i]),
+                                ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (_query.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Showing ${rows.length} of ${_rows.length} rows',
+                textAlign: TextAlign.center,
+                style: BdText.meta.copyWith(color: AppColors.textTertiary),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _row(int index, List<String> cells, {bool header = false}) {
+    final TextStyle style = header
+        ? BdText.overline.copyWith(color: AppColors.textSecondary)
+        : BdText.meta.copyWith(color: AppColors.textPrimary);
+    return Container(
+      height: header ? 40 : 44,
+      decoration: BoxDecoration(
+        color: header
+            ? const Color(0xFFF4F6FA)
+            : (index.isOdd ? const Color(0xFFFAFBFD) : Colors.white),
+        border: const Border(
+          bottom: BorderSide(color: AppColors.divider, width: 0.6),
+        ),
+      ),
+      child: Row(
+        children: <Widget>[
+          SizedBox(
+            width: 48,
+            child: Center(
+              child: Text(
+                header ? '#' : '${index + 1}',
+                style: BdText.meta.copyWith(
+                  color: AppColors.textTertiary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+          for (int c = 0; c < _widths.length; c++)
+            Container(
+              width: _widths[c],
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              alignment: Alignment.centerLeft,
+              child: Tooltip(
+                message: c < cells.length ? cells[c] : '',
+                triggerMode: header
+                    ? TooltipTriggerMode.manual
+                    : TooltipTriggerMode.longPress,
+                child: Text(
+                  c < cells.length
+                      ? (header ? cells[c].toUpperCase() : cells[c])
+                      : '',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: style,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

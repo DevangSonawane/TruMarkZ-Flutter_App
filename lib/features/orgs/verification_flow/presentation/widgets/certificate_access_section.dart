@@ -7,10 +7,9 @@ import '../../../../../core/models/org_permission.dart';
 import '../../../../../core/models/verification_models.dart';
 import '../../../../../core/network/api_client.dart';
 import '../../../../../core/theme/app_colors.dart';
-import '../../../../../core/theme/app_spacing.dart';
-import '../../../../../core/widgets/tmz_card.dart';
 import '../../../../../core/widgets/tmz_sheets.dart';
 import '../../../data/verification_repository.dart';
+import 'batch_detail_ui.dart';
 
 /// Human Secure Certificate Access for one batch
 /// (`flutter_secureflow_trumarkz.md` §18B/§18D, organization side only).
@@ -53,7 +52,6 @@ class _CertificateAccessSectionState
     extends ConsumerState<CertificateAccessSection> {
   final Set<String> _revoking = <String>{};
   bool _changingMode = false;
-  bool _expanded = false;
 
   String get _batchId => widget.batchId.trim();
 
@@ -167,220 +165,198 @@ class _CertificateAccessSectionState
     final AsyncValue<CertificateAccessInfo> accessAsync = ref.watch(
       certificateAccessProvider(_batchId),
     );
-    final Widget content = accessAsync.when(
-      loading: () => const Padding(
-        padding: EdgeInsets.only(top: AppSpacing.x3),
-        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-      ),
+    return accessAsync.when(
+      skipLoadingOnRefresh: true,
+      skipLoadingOnReload: true,
+      loading: () => const BdSectionSkeleton(),
       // 400 (non-Human), 404 (no endpoint / not ours): nothing to manage.
       error: (Object err, _) {
         if (err is ApiException &&
             (err.statusCode == 400 || err.statusCode == 404)) {
           return const SizedBox.shrink();
         }
-        return Row(
-          children: <Widget>[
-            const Icon(
-              LucideIcons.shieldAlert,
-              color: AppColors.textTertiary,
-              size: 20,
-            ),
-            const SizedBox(width: 12),
-            const Expanded(
-              child: Text(
-                'Could not load certificate access.',
-                style: TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.textSecondary,
-                ),
+        return BdCard(
+          child: Row(
+            children: <Widget>[
+              const Icon(
+                LucideIcons.shieldAlert,
+                color: AppColors.textTertiary,
+                size: 20,
               ),
-            ),
-            TextButton(onPressed: _refresh, child: const Text('Retry')),
-          ],
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text('Couldn’t load report access.', style: BdText.body),
+              ),
+              TextButton(onPressed: _refresh, child: const Text('Retry')),
+            ],
+          ),
         );
       },
-      data: (CertificateAccessInfo info) =>
-          _content(info, embedded: widget.collapsible),
-    );
-    if (!widget.collapsible) return content;
-    return TMZCard(
-      padding: const EdgeInsets.all(AppSpacing.x3),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          InkWell(
-            onTap: () => setState(() => _expanded = !_expanded),
-            borderRadius: BorderRadius.circular(12),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: <Widget>[
-                  Icon(LucideIcons.lockKeyhole, color: AppColors.brandBlue),
-                  SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Holder approval & report access',
-                      style: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                  ),
-                  Icon(
-                    _expanded ? LucideIcons.chevronUp : LucideIcons.chevronDown,
-                    color: AppColors.textSecondary,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          AnimatedSize(
-            duration: const Duration(milliseconds: 260),
-            curve: Curves.easeInOutCubic,
-            alignment: Alignment.topCenter,
-            child: _expanded
-                ? Column(
-                    children: <Widget>[
-                      const SizedBox(height: AppSpacing.x3),
-                      const Divider(height: 1, color: AppColors.divider),
-                      const SizedBox(height: AppSpacing.x3),
-                      content,
-                    ],
-                  )
-                : const SizedBox.shrink(),
-          ),
-        ],
-      ),
+      data: (CertificateAccessInfo info) {
+        final bool gated = info.isHolderApproval;
+        final int pending = info.grants
+            .where(
+              (CertificateAccessGrant g) =>
+                  g.status == 'pending_email' || g.status == 'pending_approval',
+            )
+            .length;
+        final Widget body = _content(info);
+        if (!widget.collapsible) return BdCard(child: body);
+        return BdSection(
+          icon: gated ? LucideIcons.lockKeyhole : LucideIcons.globe,
+          iconColor: gated ? AppColors.brandBlue : AppColors.textSecondary,
+          iconBackground: gated ? AppColors.blueTint : AppColors.offWhite,
+          title: 'Holder approval & report access',
+          subtitle: gated
+              ? 'Reports open only with the holder’s approval'
+              : 'Reports are public',
+          badge: pending > 0 ? '$pending pending' : null,
+          badgeColor: AppColors.warning,
+          child: body,
+        );
+      },
     );
   }
 
-  Widget _content(CertificateAccessInfo info, {bool embedded = false}) {
+  Widget _content(CertificateAccessInfo info) {
     final bool gated = info.isHolderApproval;
     final List<CertificateAccessGrant> grants = info.grants;
-    final Widget body = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final Color tone = gated ? AppColors.brandBlue : AppColors.textSecondary;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: gated ? AppColors.blueTint : AppColors.offWhite,
-                borderRadius: BorderRadius.circular(12),
+        Text('WHO CAN OPEN REPORTS', style: BdText.overline),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: gated ? AppColors.blueTint : const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: tone.withAlpha(gated ? 50 : 30)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  gated ? LucideIcons.shieldCheck : LucideIcons.globe,
+                  size: 20,
+                  color: tone,
+                ),
               ),
-              child: Icon(
-                gated ? LucideIcons.lock : LucideIcons.globe,
-                size: 18,
-                color: gated ? AppColors.brandBlue : AppColors.textSecondary,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    gated ? 'Holder approval required' : 'Public',
-                    style: const TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Flexible(
+                          child: Text(
+                            gated ? 'Holder approval required' : 'Public',
+                            style: BdText.rowTitle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        BdPill(
+                          label: gated ? 'Protected' : 'Open',
+                          color: gated
+                              ? AppColors.brandBlue
+                              : AppColors.warning,
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    gated
-                        ? 'Only your organization and visitors the '
-                              'holder approves can open reports.'
-                        : 'Anyone with a report link or QR can open it.',
-                    style: const TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.textSecondary,
+                    const SizedBox(height: 4),
+                    Text(
+                      gated
+                          ? 'Only your organization and visitors the holder '
+                                'approves can open the reports linked from '
+                                'certificates.'
+                          : 'Anyone with a report link or QR code can open it.',
+                      style: BdText.meta,
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         if (!gated && !_isOpenBatch) ...<Widget>[
-          const SizedBox(height: AppSpacing.x3),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: _changingMode ? null : _requireHolderApproval,
-              icon: _changingMode
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(LucideIcons.lock, size: 16),
-              label: const Text('Require holder approval'),
-            ),
+          const SizedBox(height: 12),
+          BdPrimaryButton(
+            label: 'Require holder approval',
+            icon: LucideIcons.lock,
+            loading: _changingMode,
+            onPressed: _requireHolderApproval,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Protects reports for certificates already issued, too.',
+            textAlign: TextAlign.center,
+            style: BdText.meta.copyWith(color: AppColors.textTertiary),
           ),
         ],
         if (gated) ...<Widget>[
-          const SizedBox(height: AppSpacing.x3),
-          const Divider(height: 1, color: AppColors.divider),
-          const SizedBox(height: AppSpacing.x3),
-          Text(
-            grants.isEmpty
-                ? 'No visitor has requested access yet.'
-                : 'Visitor requests (${grants.length})',
-            style: const TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textSecondary,
-            ),
+          const SizedBox(height: 18),
+          Row(
+            children: <Widget>[
+              Expanded(child: Text('VISITOR REQUESTS', style: BdText.overline)),
+              if (grants.isNotEmpty)
+                Text('${grants.length}', style: BdText.meta),
+            ],
           ),
-          for (final CertificateAccessGrant grant in grants) ...<Widget>[
-            const SizedBox(height: AppSpacing.x2),
-            _GrantRow(
-              grant: grant,
-              holderName: _holderName(grant.batchUserId),
-              revoking: _revoking.contains(grant.id),
-              onRevoke: grant.canRevoke ? () => _revoke(grant) : null,
+          const SizedBox(height: 8),
+          if (grants.isEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 20),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                children: <Widget>[
+                  const Icon(
+                    LucideIcons.inbox,
+                    size: 22,
+                    color: AppColors.textTertiary,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'No visitor has asked for access yet',
+                    style: BdText.meta,
+                  ),
+                ],
+              ),
+            )
+          else
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.divider),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: <Widget>[
+                  for (int i = 0; i < grants.length; i++)
+                    _GrantRow(
+                      grant: grants[i],
+                      first: i == 0,
+                      holderName: _holderName(grants[i].batchUserId),
+                      revoking: _revoking.contains(grants[i].id),
+                      onRevoke: grants[i].canRevoke
+                          ? () => _revoke(grants[i])
+                          : null,
+                    ),
+                ],
+              ),
             ),
-          ],
         ],
-      ],
-    );
-    if (embedded) return body;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        const Text(
-          'CERTIFICATE ACCESS',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 1.18,
-            color: Color(0xFF323232),
-          ),
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          'Who can open the verification reports linked from certificates',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: AppColors.textSecondary,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.x3),
-        TMZCard(padding: const EdgeInsets.all(AppSpacing.x4), child: body),
       ],
     );
   }
@@ -392,11 +368,13 @@ class _GrantRow extends StatelessWidget {
     required this.holderName,
     required this.revoking,
     required this.onRevoke,
+    this.first = false,
   });
 
   final CertificateAccessGrant grant;
   final String holderName;
   final bool revoking;
+  final bool first;
   final VoidCallback? onRevoke;
 
   static String _date(DateTime? dt) {
@@ -421,92 +399,87 @@ class _GrantRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (Color bg, Color fg) = switch (grant.status) {
-      'approved' => (AppColors.badgeValidBg, AppColors.badgeValidFg),
-      'pending_email' || 'pending_approval' => (
-        AppColors.badgePendingBg,
-        AppColors.badgePendingFg,
-      ),
-      'expired' => (AppColors.badgeExpiredBg, AppColors.badgeExpiredFg),
-      _ => (AppColors.badgeRevokedBg, AppColors.badgeRevokedFg),
+    final Color tone = switch (grant.status) {
+      'approved' => AppColors.success,
+      'pending_email' || 'pending_approval' => AppColors.warning,
+      'expired' => AppColors.textTertiary,
+      _ => AppColors.danger,
     };
     final String expires = grant.status == 'approved'
         ? _date(grant.expiresAt)
         : '';
     final String requested = _date(grant.requestedAt);
+    final String email = grant.granteeEmail.isEmpty
+        ? 'Visitor'
+        : grant.granteeEmail;
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                grant.granteeEmail.isEmpty ? 'Visitor' : grant.granteeEmail,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary,
-                ),
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 12, 6, 12),
+      decoration: BoxDecoration(
+        border: first
+            ? null
+            : const Border(
+                top: BorderSide(color: AppColors.divider, width: 0.6),
               ),
-              const SizedBox(height: 2),
-              Text(
-                <String>[
-                  'For $holderName',
-                  if (requested.isNotEmpty) 'requested $requested',
-                  if (expires.isNotEmpty) 'expires $expires',
-                ].join(' • '),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.textSecondary,
+      ),
+      child: Row(
+        children: <Widget>[
+          BdAvatar(name: email, size: 32),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Flexible(
+                      child: Text(
+                        email,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: BdText.rowTitle.copyWith(fontSize: 13),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    BdPill(label: grant.statusLabel, color: tone),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 4),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: bg,
-                  borderRadius: BorderRadius.circular(999),
+                const SizedBox(height: 3),
+                Text(
+                  <String>[
+                    'For $holderName',
+                    if (requested.isNotEmpty) 'asked $requested',
+                    if (expires.isNotEmpty) 'until $expires',
+                  ].join(' · '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: BdText.meta.copyWith(fontSize: 11.5),
                 ),
-                child: Text(
-                  grant.statusLabel,
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: fg,
-                  ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        if (onRevoke != null)
-          revoking
-              ? const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+          if (onRevoke != null)
+            revoking
+                ? const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                : TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.danger,
+                      textStyle: BdText.meta.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    onPressed: onRevoke,
+                    child: const Text('Revoke'),
                   ),
-                )
-              : TextButton(
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.danger,
-                  ),
-                  onPressed: onRevoke,
-                  child: const Text('Revoke'),
-                ),
-      ],
+        ],
+      ),
     );
   }
 }

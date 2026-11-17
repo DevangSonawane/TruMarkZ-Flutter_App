@@ -16,6 +16,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../orgs/data/verification_repository.dart';
+import '../../../orgs/verification_flow/presentation/widgets/batch_detail_ui.dart';
 
 class IndividualSdcRecordDetailPage extends ConsumerStatefulWidget {
   const IndividualSdcRecordDetailPage({super.key});
@@ -68,7 +69,8 @@ class _IndividualSdcRecordDetailPageState
     _load();
   }
 
-  Future<void> _load() async {
+  /// [force] skips the record cache (the refresh button / pull to refresh).
+  Future<void> _load({bool force = false}) async {
     if (_publicId.isEmpty && _search.isEmpty) {
       debugPrint('[sdc-detail] missing public_id and search');
       setState(() {
@@ -83,6 +85,19 @@ class _IndividualSdcRecordDetailPageState
       return;
     }
 
+    // Opened from a batch: the record was usually just looked up, so show it
+    // straight away without a loading state.
+    if (!force && _publicId.isNotEmpty && _sharedWithOrg != false) {
+      final SdcRecordDetailResponse? cached =
+          VerificationRepository.cachedSdcRecord(
+            _publicId,
+            instanceKey: _instanceKey,
+          );
+      if (cached != null) {
+        setState(() => _data = AsyncData(_recordFromDetail(cached)));
+        return;
+      }
+    }
     setState(() => _data = const AsyncLoading());
     try {
       final VerificationRepository repo = ref.read(
@@ -101,6 +116,7 @@ class _IndividualSdcRecordDetailPageState
       final SdcRecordDetailResponse detail = await repo.getSdcRecord(
         publicId: _publicId,
         instanceKey: _instanceKey,
+        useCache: !force,
       );
       if (!mounted) return;
       setState(() => _data = AsyncData(_recordFromDetail(detail)));
@@ -209,7 +225,7 @@ class _IndividualSdcRecordDetailPageState
                   ),
                   IconButton(
                     tooltip: 'Refresh certificate',
-                    onPressed: _load,
+                    onPressed: () => _load(force: true),
                     icon: const Icon(Icons.refresh_rounded),
                     color: Colors.white,
                   ),
@@ -223,17 +239,18 @@ class _IndividualSdcRecordDetailPageState
                   borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
                 ),
                 child: _data.when(
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
-                  error: (Object err, _) =>
-                      _PendingSdcErrorState(error: err, onRetry: _load),
+                  loading: () => const _RecordSkeleton(),
+                  error: (Object err, _) => _PendingSdcErrorState(
+                    error: err,
+                    onRetry: () => _load(force: true),
+                  ),
                   data: (SdcRecord record) {
                     final bool canDownload = _sharedWithOrg != false;
                     return LayoutBuilder(
                       builder:
                           (BuildContext context, BoxConstraints constraints) {
                             return RefreshIndicator(
-                              onRefresh: _load,
+                              onRefresh: () => _load(force: true),
                               child: SingleChildScrollView(
                                 physics: const AlwaysScrollableScrollPhysics(
                                   parent: BouncingScrollPhysics(),
@@ -1511,6 +1528,39 @@ class _TimelineItem extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Same shape as the loaded certificate view, shown while it loads.
+class _RecordSkeleton extends StatelessWidget {
+  const _RecordSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(AppSpacing.x4),
+      children: const <Widget>[
+        BdShimmer(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              BdBone(height: 180, radius: 18),
+              SizedBox(height: 16),
+              BdBone(width: 160, height: 14),
+              SizedBox(height: 10),
+              BdBone(height: 48, radius: 12),
+              SizedBox(height: 10),
+              BdBone(height: 48, radius: 12),
+              SizedBox(height: 10),
+              BdBone(height: 48, radius: 12),
+              SizedBox(height: 20),
+              BdBone(height: 46, radius: 12),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

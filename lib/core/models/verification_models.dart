@@ -1939,15 +1939,24 @@ class BulkUploadSuccessUser {
 }
 
 class BulkUploadSkippedUser {
-  const BulkUploadSkippedUser({required this.row, required this.reason});
+  const BulkUploadSkippedUser({
+    required this.row,
+    required this.reason,
+    this.file = '',
+  });
 
   final int row;
   final String reason;
+
+  /// Present for document OCR uploads (`holder-<n>.jpg`); row is used by
+  /// spreadsheet uploads instead.
+  final String file;
 
   factory BulkUploadSkippedUser.fromJson(Map<String, dynamic> json) {
     return BulkUploadSkippedUser(
       row: int.tryParse((json['row'] ?? '').toString()) ?? 0,
       reason: (json['reason'] ?? '').toString(),
+      file: (json['file'] ?? '').toString().trim(),
     );
   }
 }
