@@ -38,17 +38,19 @@ class OrgNotification {
   factory OrgNotification.fromJson(Map<String, dynamic> json) {
     return OrgNotification(
       id: (json['id'] ?? '').toString().trim(),
-      notificationType: (json['notification_type'] ?? json['notificationType'] ?? '')
-          .toString()
-          .trim(),
+      notificationType:
+          (json['notification_type'] ?? json['notificationType'] ?? '')
+              .toString()
+              .trim(),
       message: (json['message'] ?? '').toString().trim(),
       batchId: _readOptional(json['batch_id'] ?? json['batchId']),
       isRead:
           json['is_read'] == true ||
           json['isRead'] == true ||
           (json['is_read'] ?? json['isRead'])?.toString().trim() == 'true',
-      createdAt:
-          (json['created_at'] ?? json['createdAt'] ?? '').toString().trim(),
+      createdAt: (json['created_at'] ?? json['createdAt'] ?? '')
+          .toString()
+          .trim(),
     );
   }
 

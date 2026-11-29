@@ -46,9 +46,7 @@ class VerificationReportDetailPage extends StatelessWidget
               child: DecoratedBox(
                 decoration: const BoxDecoration(
                   color: Color(0xFFF7F9FC),
-                  borderRadius: BorderRadius.vertical(
-                    top: Radius.circular(20),
-                  ),
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
                 ),
                 child: ListView(
                   padding: EdgeInsets.fromLTRB(
@@ -57,95 +55,95 @@ class VerificationReportDetailPage extends StatelessWidget
                     AppSpacing.x6,
                     AppSpacing.x8 + safeBottom,
                   ),
-          children: <Widget>[
-            entry(
-              TMZCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: Text(
-                            'Verification Report',
-                            style: AppTypography.heading1.copyWith(
-                              color: AppColors.textPrimary,
+                    entry(
+                      TMZCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Row(
+                              children: <Widget>[
+                                Expanded(
+                                  child: Text(
+                                    'Verification Report',
+                                    style: AppTypography.heading1.copyWith(
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                _statusBadge(status),
+                              ],
                             ),
+                            const SizedBox(height: AppSpacing.x2),
+                            Text(
+                              title.isEmpty ? 'Verification Report' : title,
+                              style: AppTypography.body1.copyWith(
+                                color: AppColors.textPrimary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            if (category.isNotEmpty) ...<Widget>[
+                              const SizedBox(height: 4),
+                              Text(
+                                category,
+                                style: AppTypography.body2.copyWith(
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: AppSpacing.x3),
+                            Text(
+                              id.isEmpty ? 'Report' : 'Report ID: $id',
+                              style: AppTypography.caption.copyWith(
+                                color: AppColors.textTertiary,
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.x3),
+                            Text(
+                              canOpen
+                                  ? 'Open this report in your browser to review the uploaded verification file.'
+                                  : 'This report is not available as an openable link in the app.',
+                              style: AppTypography.body2.copyWith(
+                                color: AppColors.textSecondary,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.x4),
+                    entry(
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          // Gated reports 403 in a browser; open with the session.
+                          Consumer(
+                            builder: (BuildContext context, WidgetRef ref, _) =>
+                                TMZButton(
+                                  label: 'Open Report',
+                                  icon: Icons.open_in_new_rounded,
+                                  onPressed: canOpen
+                                      ? () => ReportLinkOpener.open(
+                                          context,
+                                          ref,
+                                          url,
+                                          title: title,
+                                        )
+                                      : null,
+                                ),
                           ),
-                        ),
-                        _statusBadge(status),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.x2),
-                    Text(
-                      title.isEmpty ? 'Verification Report' : title,
-                      style: AppTypography.body1.copyWith(
-                        color: AppColors.textPrimary,
-                        fontWeight: FontWeight.w700,
+                          const SizedBox(height: AppSpacing.x2),
+                          TMZButton(
+                            label: 'Back',
+                            variant: TMZButtonVariant.secondary,
+                            onPressed: () => context.pop(),
+                          ),
+                        ],
                       ),
-                    ),
-                    if (category.isNotEmpty) ...<Widget>[
-                      const SizedBox(height: 4),
-                      Text(
-                        category,
-                        style: AppTypography.body2.copyWith(
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: AppSpacing.x3),
-                    Text(
-                      id.isEmpty ? 'Report' : 'Report ID: $id',
-                      style: AppTypography.caption.copyWith(
-                        color: AppColors.textTertiary,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.x3),
-                    Text(
-                      canOpen
-                          ? 'Open this report in your browser to review the uploaded verification file.'
-                          : 'This report is not available as an openable link in the app.',
-                      style: AppTypography.body2.copyWith(
-                        color: AppColors.textSecondary,
-                        height: 1.35,
-                      ),
+                      delayMs: 80,
                     ),
                   ],
-                ),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.x4),
-            entry(
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  // Gated reports 403 in a browser; open with the session.
-                  Consumer(
-                    builder: (BuildContext context, WidgetRef ref, _) =>
-                        TMZButton(
-                          label: 'Open Report',
-                          icon: Icons.open_in_new_rounded,
-                          onPressed: canOpen
-                              ? () => ReportLinkOpener.open(
-                                  context,
-                                  ref,
-                                  url,
-                                  title: title,
-                                )
-                              : null,
-                        ),
-                  ),
-                  const SizedBox(height: AppSpacing.x2),
-                  TMZButton(
-                    label: 'Back',
-                    variant: TMZButtonVariant.secondary,
-                    onPressed: () => context.pop(),
-                  ),
-                ],
-              ),
-              delayMs: 80,
-            ),
-          ],
                 ),
               ),
             ),

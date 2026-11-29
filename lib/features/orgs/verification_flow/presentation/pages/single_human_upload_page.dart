@@ -14,6 +14,7 @@ import '../../../../../core/widgets/tmz_button.dart';
 import '../../../../auth/application/auth_notifier.dart';
 import '../../../data/verification_repository.dart';
 import 'org_flow_display_label_utils.dart';
+import 'human_batch_industry.dart';
 
 class SingleHumanUploadPage extends ConsumerStatefulWidget {
   const SingleHumanUploadPage({super.key});
@@ -115,11 +116,18 @@ class _SingleHumanUploadPageState extends ConsumerState<SingleHumanUploadPage> {
     final FormState? state = _formKey.currentState;
     if (state == null) return;
     if (!state.validate()) return;
+    final String? industry = humanBatchIndustryOrWarn(
+      context: context,
+      ref: ref,
+      fallback: _industry,
+    );
+    if (industry == null) return;
 
     setState(() => _submitting = true);
     try {
       final repo = ref.read(verificationRepositoryProvider);
       await repo.uploadSingleHuman(
+        industryType: industry.isEmpty ? null : industry,
         fullName: _fullName.text,
         phoneNumber: _phone.text,
         email: _email.text,

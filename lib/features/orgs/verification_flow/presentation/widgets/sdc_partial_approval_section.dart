@@ -147,9 +147,9 @@ class _SdcPartialApprovalSectionState
       ).showSnackBar(SnackBar(content: Text(message)));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not submit decision: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not submit decision: $e')));
     } finally {
       if (mounted) setState(() => _deciding.remove(requestId));
     }
@@ -257,9 +257,8 @@ class _SdcPartialApprovalSectionState
                   const SizedBox(width: 12),
                   Expanded(
                     child: FilledButton(
-                      onPressed: () => Navigator.of(
-                        sheetContext,
-                      ).pop(reasonController.text),
+                      onPressed: () =>
+                          Navigator.of(sheetContext).pop(reasonController.text),
                       style: FilledButton.styleFrom(
                         backgroundColor: approving
                             ? AppColors.success
@@ -339,10 +338,7 @@ class _SdcPartialApprovalSectionState
                   ),
                 ),
               ),
-              TextButton(
-                onPressed: _refresh,
-                child: const Text('Retry'),
-              ),
+              TextButton(onPressed: _refresh, child: const Text('Retry')),
             ],
           ),
         );
@@ -418,9 +414,8 @@ class _SdcPartialApprovalSectionState
                 ),
               )
             else
-              for (final SdcPartialApprovalRequest request in pending) ...<
-                Widget
-              >[
+              for (final SdcPartialApprovalRequest request
+                  in pending) ...<Widget>[
                 _ApprovalCard(
                   request: request,
                   isProductBatch: widget.isProductBatch,
@@ -465,9 +460,8 @@ class _SdcPartialApprovalSectionState
                 ),
               ),
               if (_showHistory)
-                for (final SdcPartialApprovalRequest request in history) ...<
-                  Widget
-                >[
+                for (final SdcPartialApprovalRequest request
+                    in history) ...<Widget>[
                   _ApprovalCard(
                     request: request,
                     isProductBatch: widget.isProductBatch,
@@ -606,10 +600,7 @@ class _ApprovalCard extends StatelessWidget {
             const SizedBox(height: 8),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 9,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               decoration: BoxDecoration(
                 color: const Color(0xFFF7F9FC),
                 borderRadius: BorderRadius.circular(12),

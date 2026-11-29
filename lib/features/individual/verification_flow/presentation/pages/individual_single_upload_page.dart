@@ -17,7 +17,8 @@ class IndividualSingleUploadPage extends StatefulWidget {
       _IndividualSingleUploadPageState();
 }
 
-class _IndividualSingleUploadPageState extends State<IndividualSingleUploadPage> {
+class _IndividualSingleUploadPageState
+    extends State<IndividualSingleUploadPage> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
 
   final TextEditingController _fullName = TextEditingController();
@@ -35,11 +36,10 @@ class _IndividualSingleUploadPageState extends State<IndividualSingleUploadPage>
 
   String get _industry =>
       GoRouterState.of(context).uri.queryParameters['industry'] ?? '';
-  String get _industryLabel =>
-      summarizeIndividualIndustryLabel(
-        GoRouterState.of(context).uri.queryParameters['industry_label'] ?? '',
-        fallback: '',
-      );
+  String get _industryLabel => summarizeIndividualIndustryLabel(
+    GoRouterState.of(context).uri.queryParameters['industry_label'] ?? '',
+    fallback: '',
+  );
   String get _checks =>
       GoRouterState.of(context).uri.queryParameters['checks'] ?? '';
 
@@ -225,7 +225,8 @@ class _IndividualSingleUploadPageState extends State<IndividualSingleUploadPage>
                                                   fontSize: s(10),
                                                   fontWeight: FontWeight.w800,
                                                   letterSpacing: s(0.8),
-                                                  color: AppColors.textSecondary,
+                                                  color:
+                                                      AppColors.textSecondary,
                                                 ),
                                               ),
                                               SizedBox(height: s(8)),
@@ -241,7 +242,8 @@ class _IndividualSingleUploadPageState extends State<IndividualSingleUploadPage>
                                                     ),
                                                   ),
                                                 ),
-                                              if (_checks.isNotEmpty) ...<Widget>[
+                                              if (_checks
+                                                  .isNotEmpty) ...<Widget>[
                                                 SizedBox(height: s(8)),
                                                 Text(
                                                   'Checks: $_checks',
@@ -298,7 +300,9 @@ class _IndividualSingleUploadPageState extends State<IndividualSingleUploadPage>
                                       SizedBox(height: s(12)),
                                       TextFormField(
                                         controller: _aadhar,
-                                        decoration: _decoration('Aadhar Number'),
+                                        decoration: _decoration(
+                                          'Aadhar Number',
+                                        ),
                                       ),
                                       SizedBox(height: s(12)),
                                       TextFormField(
@@ -359,9 +363,10 @@ class _IndividualSingleUploadPageState extends State<IndividualSingleUploadPage>
                                   ),
                                   child: Material(
                                     color: Colors.transparent,
-                                      child: InkWell(
-                                      borderRadius:
-                                          BorderRadius.circular(s(16)),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(
+                                        s(16),
+                                      ),
                                       onTap: _continue,
                                       child: Center(
                                         child: Row(
@@ -385,9 +390,9 @@ class _IndividualSingleUploadPageState extends State<IndividualSingleUploadPage>
                                               height: s(16),
                                               colorFilter:
                                                   const ColorFilter.mode(
-                                                Colors.white,
-                                                BlendMode.srcIn,
-                                              ),
+                                                    Colors.white,
+                                                    BlendMode.srcIn,
+                                                  ),
                                             ),
                                           ],
                                         ),
@@ -413,10 +418,7 @@ class _IndividualSingleUploadPageState extends State<IndividualSingleUploadPage>
 }
 
 class _BottomNav extends StatelessWidget {
-  const _BottomNav({
-    required this.scale,
-    required this.child,
-  });
+  const _BottomNav({required this.scale, required this.child});
 
   final double scale;
   final Widget child;

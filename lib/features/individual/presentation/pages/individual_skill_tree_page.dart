@@ -24,7 +24,8 @@ class IndividualSkillTreePage extends ConsumerStatefulWidget {
       _IndividualSkillTreePageState();
 }
 
-class _IndividualSkillTreePageState extends ConsumerState<IndividualSkillTreePage> {
+class _IndividualSkillTreePageState
+    extends ConsumerState<IndividualSkillTreePage> {
   static const double _referenceWidth = 402;
   static const Color _panelBg = Color(0xFFF7F9FC);
 
@@ -51,8 +52,7 @@ class _IndividualSkillTreePageState extends ConsumerState<IndividualSkillTreePag
       title: 'Education and Experience',
       subtitle:
           'Add academic history, internships, work experience, and learning milestones.',
-      hint:
-          'Include degrees, institutions, roles, dates, or notable outcomes.',
+      hint: 'Include degrees, institutions, roles, dates, or notable outcomes.',
       skillType: SkillTreeSkillType.education,
     ),
     _SkillStepDraft(
@@ -108,12 +108,14 @@ class _IndividualSkillTreePageState extends ConsumerState<IndividualSkillTreePag
 
     final Map<SkillTreeSkillType, List<SkillItem>> grouped =
         <SkillTreeSkillType, List<SkillItem>>{
-      for (final SkillTreeSkillType type in SkillTreeSkillType.values)
-        type:
-            skills
-                .where((SkillItem skill) => skillTypeFromValue(skill.skillType) == type)
+          for (final SkillTreeSkillType type in SkillTreeSkillType.values)
+            type: skills
+                .where(
+                  (SkillItem skill) =>
+                      skillTypeFromValue(skill.skillType) == type,
+                )
                 .toList(),
-    };
+        };
 
     for (final _SkillStepDraft step in _steps) {
       final List<SkillItem> items = grouped[step.skillType] ?? <SkillItem>[];
@@ -122,9 +124,7 @@ class _IndividualSkillTreePageState extends ConsumerState<IndividualSkillTreePag
         continue;
       }
       step.entries.addAll(
-        items.map(
-          (SkillItem item) => _SkillEntryDraft.fromSkill(item),
-        ),
+        items.map((SkillItem item) => _SkillEntryDraft.fromSkill(item)),
       );
     }
   }
@@ -188,22 +188,23 @@ class _IndividualSkillTreePageState extends ConsumerState<IndividualSkillTreePag
 
   Future<void> _uploadAdditionalDocument(_SkillEntryDraft entry) async {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-    final _UploadDocumentRequest? request = await showModalBottomSheet<
-      _UploadDocumentRequest
-    >(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (BuildContext context) => const _UploadDocumentSheet(),
-    );
+    final _UploadDocumentRequest? request =
+        await showModalBottomSheet<_UploadDocumentRequest>(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          builder: (BuildContext context) => const _UploadDocumentSheet(),
+        );
     if (request == null) return;
 
     try {
-      await ref.read(skillTreeRepositoryProvider).uploadSkillDocument(
-        skillId: entry.skillId!,
-        documentLabel: request.documentLabel,
-        file: request.file,
-      );
+      await ref
+          .read(skillTreeRepositoryProvider)
+          .uploadSkillDocument(
+            skillId: entry.skillId!,
+            documentLabel: request.documentLabel,
+            file: request.file,
+          );
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
@@ -215,7 +216,9 @@ class _IndividualSkillTreePageState extends ConsumerState<IndividualSkillTreePag
       await _loadSummary();
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -241,9 +244,7 @@ class _IndividualSkillTreePageState extends ConsumerState<IndividualSkillTreePag
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.error,
-                ),
+                style: FilledButton.styleFrom(backgroundColor: AppColors.error),
                 onPressed: () => Navigator.of(context).pop(true),
                 child: const Text('Delete'),
               ),
@@ -253,13 +254,15 @@ class _IndividualSkillTreePageState extends ConsumerState<IndividualSkillTreePag
       );
       if (confirmed != true) return;
       try {
-        await ref.read(skillTreeRepositoryProvider).deleteSkill(
-          skillId: entry.skillId!,
-        );
+        await ref
+            .read(skillTreeRepositoryProvider)
+            .deleteSkill(skillId: entry.skillId!);
         await _loadSummary();
       } on ApiException catch (e) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
         return;
       }
     }
@@ -370,8 +373,7 @@ class _IndividualSkillTreePageState extends ConsumerState<IndividualSkillTreePag
             continue;
           }
 
-          if (step.skillType.requiresInstitution &&
-              institutionName.isEmpty) {
+          if (step.skillType.requiresInstitution && institutionName.isEmpty) {
             throw const ApiException(
               statusCode: null,
               message: 'Institution name is required for education.',
@@ -383,12 +385,15 @@ class _IndividualSkillTreePageState extends ConsumerState<IndividualSkillTreePag
               skillType: step.skillType,
               skillName: skillName,
               skillInfo: skillInfo,
-              institutionName:
-                  institutionName.isEmpty ? null : institutionName,
+              institutionName: institutionName.isEmpty ? null : institutionName,
               degree: degree.isEmpty ? null : degree,
             );
             entry.skillId = created.id;
-            for (int fileIndex = 0; fileIndex < entry.files.length; fileIndex++) {
+            for (
+              int fileIndex = 0;
+              fileIndex < entry.files.length;
+              fileIndex++
+            ) {
               final PickedFile file = entry.files[fileIndex];
               await repo.uploadSkillDocument(
                 skillId: created.id,
@@ -416,9 +421,7 @@ class _IndividualSkillTreePageState extends ConsumerState<IndividualSkillTreePag
       await tokenStorage.saveSkillTreeCompleted(true);
       if (submitted == 0) {
         messenger.showSnackBar(
-          const SnackBar(
-            content: Text('No new skills to save.'),
-          ),
+          const SnackBar(content: Text('No new skills to save.')),
         );
         return;
       }
@@ -436,7 +439,9 @@ class _IndividualSkillTreePageState extends ConsumerState<IndividualSkillTreePag
       AppRouter.router.go(uri.toString());
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -600,23 +605,25 @@ class _IndividualSkillTreePageState extends ConsumerState<IndividualSkillTreePag
                                     ),
                                     SizedBox(height: s(20)),
                                     AnimatedSwitcher(
-                                      duration:
-                                          const Duration(milliseconds: 180),
+                                      duration: const Duration(
+                                        milliseconds: 180,
+                                      ),
                                       child: Column(
                                         key: ValueKey<String>(
                                           '${_activeStep}_${step.entries.length}',
                                         ),
                                         children: <Widget>[
-                                          for (int i = 0;
-                                              i < step.entries.length;
-                                              i++) ...<Widget>[
+                                          for (
+                                            int i = 0;
+                                            i < step.entries.length;
+                                            i++
+                                          ) ...<Widget>[
                                             _SkillEntryCard(
                                               scale: scale,
                                               index: i,
-                                              title:
-                                                  step.entries.length == 1
-                                                      ? step.title
-                                                      : '${step.title} ${i + 1}',
+                                              title: step.entries.length == 1
+                                                  ? step.title
+                                                  : '${step.title} ${i + 1}',
                                               entry: step.entries[i],
                                               isEducation:
                                                   step.skillType ==
@@ -624,9 +631,9 @@ class _IndividualSkillTreePageState extends ConsumerState<IndividualSkillTreePag
                                               onRemove: () => _removeEntry(i),
                                               onPickDocument: () =>
                                                   _pickDocument(i),
-                                              onAddBelow: () => _addFieldGroup(i),
-                                              fieldDecoration:
-                                                  _fieldDecoration,
+                                              onAddBelow: () =>
+                                                  _addFieldGroup(i),
+                                              fieldDecoration: _fieldDecoration,
                                             ),
                                             if (i != step.entries.length - 1)
                                               SizedBox(height: s(16)),
@@ -642,10 +649,9 @@ class _IndividualSkillTreePageState extends ConsumerState<IndividualSkillTreePag
                               scale: scale,
                               child: _BottomContinue(
                                 scale: scale,
-                                label:
-                                    _activeStep == totalSteps - 1
-                                        ? (_isSubmitting ? 'Saving...' : 'Finish')
-                                        : 'Continue',
+                                label: _activeStep == totalSteps - 1
+                                    ? (_isSubmitting ? 'Saving...' : 'Finish')
+                                    : 'Continue',
                                 onTap: _isSubmitting ? () {} : _goNext,
                               ),
                             ),
@@ -681,20 +687,18 @@ class _SkillStepDraft {
 
 class _SkillEntryDraft {
   _SkillEntryDraft()
-      : skillName = TextEditingController(),
-        about = TextEditingController(),
-        institutionName = TextEditingController(),
-        degree = TextEditingController(),
-        documentLabel = TextEditingController();
+    : skillName = TextEditingController(),
+      about = TextEditingController(),
+      institutionName = TextEditingController(),
+      degree = TextEditingController(),
+      documentLabel = TextEditingController();
 
   _SkillEntryDraft.fromSkill(SkillItem item)
-      : skillName = TextEditingController(text: item.skillName),
-        about = TextEditingController(text: item.skillInfo ?? ''),
-        institutionName = TextEditingController(
-          text: item.institutionName ?? '',
-        ),
-        degree = TextEditingController(text: item.degree ?? ''),
-        documentLabel = TextEditingController() {
+    : skillName = TextEditingController(text: item.skillName),
+      about = TextEditingController(text: item.skillInfo ?? ''),
+      institutionName = TextEditingController(text: item.institutionName ?? ''),
+      degree = TextEditingController(text: item.degree ?? ''),
+      documentLabel = TextEditingController() {
     skillId = item.id;
   }
 
@@ -750,7 +754,8 @@ class _SkillEntryCard extends StatelessWidget {
     required String hint,
     int? minLines,
     int? maxLines,
-  }) fieldDecoration;
+  })
+  fieldDecoration;
 
   @override
   Widget build(BuildContext context) {
@@ -1134,10 +1139,7 @@ class _SkillEntryCard extends StatelessWidget {
 }
 
 class _BottomNav extends StatelessWidget {
-  const _BottomNav({
-    required this.scale,
-    required this.child,
-  });
+  const _BottomNav({required this.scale, required this.child});
 
   final double scale;
   final Widget child;
@@ -1282,9 +1284,9 @@ class _UploadDocumentSheetState extends State<_UploadDocumentSheet> {
       );
       return;
     }
-    Navigator.of(context).pop(
-      _UploadDocumentRequest(documentLabel: _label.text, file: file),
-    );
+    Navigator.of(
+      context,
+    ).pop(_UploadDocumentRequest(documentLabel: _label.text, file: file));
   }
 
   @override
@@ -1353,10 +1355,7 @@ class _UploadDocumentSheetState extends State<_UploadDocumentSheet> {
                 ),
               ],
               const SizedBox(height: AppSpacing.x4),
-              FilledButton(
-                onPressed: _submit,
-                child: const Text('Upload'),
-              ),
+              FilledButton(onPressed: _submit, child: const Text('Upload')),
             ],
           ),
         ),

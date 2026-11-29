@@ -11,6 +11,7 @@ import '../../../../../core/widgets/org_top_bar.dart';
 import '../../../../auth/application/auth_notifier.dart';
 import '../../../../auth/application/auth_state.dart';
 import '../../../data/verification_repository.dart';
+import 'human_batch_industry.dart';
 
 enum _AccessType { publicSearchable, permissionBased }
 
@@ -186,8 +187,9 @@ class _VerificationPlanSetupPageState
   @override
   Widget build(BuildContext context) {
     final AsyncValue<AuthState> authAsync = ref.watch(authNotifierProvider);
-    final String selectedIndustry =
-        authAsync.valueOrNull?.userProfile?.industry?.trim() ?? '';
+    final String selectedIndustry = resolveHumanBatchIndustry(
+      authAsync.valueOrNull?.userProfile,
+    ).industry;
     final String verificationFilter = selectedIndustry.isNotEmpty
         ? 'human::$selectedIndustry'
         : 'human';

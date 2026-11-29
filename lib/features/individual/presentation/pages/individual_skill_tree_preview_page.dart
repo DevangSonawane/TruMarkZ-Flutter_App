@@ -62,10 +62,7 @@ class _IndividualSkillTreePreviewPageState
     _didSeedFromProfile = true;
   }
 
-  InputDecoration _decoration({
-    required String hint,
-    Widget? prefixIcon,
-  }) {
+  InputDecoration _decoration({required String hint, Widget? prefixIcon}) {
     return InputDecoration(
       hintText: hint,
       hintStyle: const TextStyle(
@@ -401,8 +398,7 @@ class _IndividualSkillTreePreviewPageState
                                           children: <Widget>[
                                             _NextStepTile(
                                               scale: scale,
-                                              icon:
-                                                  Icons.addchart_rounded,
+                                              icon: Icons.addchart_rounded,
                                               title:
                                                   'Start with Technical Skills',
                                               subtitle:
@@ -411,10 +407,8 @@ class _IndividualSkillTreePreviewPageState
                                             SizedBox(height: s(12)),
                                             _NextStepTile(
                                               scale: scale,
-                                              icon:
-                                                  Icons.layers_rounded,
-                                              title:
-                                                  'Build multiple sections',
+                                              icon: Icons.layers_rounded,
+                                              title: 'Build multiple sections',
                                               subtitle:
                                                   'Move through soft skills, education, experience, and achievements.',
                                             ),
@@ -619,10 +613,7 @@ class _NextStepTile extends StatelessWidget {
 }
 
 class _BottomNav extends StatelessWidget {
-  const _BottomNav({
-    required this.scale,
-    required this.child,
-  });
+  const _BottomNav({required this.scale, required this.child});
 
   final double scale;
   final Widget child;

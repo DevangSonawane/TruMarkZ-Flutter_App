@@ -102,7 +102,8 @@ class _IndividualVerificationCompletionPageState
         : summarizeIndividualIndustryLabel(
             checkIds
                 .map(
-                  (String id) => HumanVerificationChecksCatalog.byId[id]?.title ?? id,
+                  (String id) =>
+                      HumanVerificationChecksCatalog.byId[id]?.title ?? id,
                 )
                 .join(', '),
             fallback: '${checkIds.length} checks selected',
@@ -224,10 +225,7 @@ class _IndividualVerificationCompletionPageState
 }
 
 class _PendingHero extends StatelessWidget {
-  const _PendingHero({
-    required this.scale,
-    required this.pulse,
-  });
+  const _PendingHero({required this.scale, required this.pulse});
 
   final double scale;
   final AnimationController pulse;
@@ -241,10 +239,7 @@ class _PendingHero extends StatelessWidget {
         animation: pulse,
         builder: (BuildContext context, Widget? child) {
           final double t = Curves.easeInOut.transform(pulse.value);
-          return Transform.scale(
-            scale: 1.0 + (t * 0.025),
-            child: child,
-          );
+          return Transform.scale(scale: 1.0 + (t * 0.025), child: child);
         },
         child: Container(
           width: s(120),
@@ -381,7 +376,11 @@ class _StatusSummaryCard extends StatelessWidget {
           SizedBox(height: s(12)),
           _DetailRow(scale: scale, label: 'Checks', value: checkSummary),
           SizedBox(height: s(12)),
-          _DetailRow(scale: scale, label: 'Estimated cost', value: estimatedTotal),
+          _DetailRow(
+            scale: scale,
+            label: 'Estimated cost',
+            value: estimatedTotal,
+          ),
         ],
       ),
     );

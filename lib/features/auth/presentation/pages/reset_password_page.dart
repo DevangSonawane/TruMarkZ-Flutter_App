@@ -44,9 +44,9 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
     final String confirm = _confirmController.text;
 
     if (email.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter your email.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Please enter your email.')));
       return;
     }
     if (otpCode.isEmpty) {
@@ -57,14 +57,16 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
     }
     if (newPassword.trim().length < 8) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Password must be at least 8 characters.')),
+        const SnackBar(
+          content: Text('Password must be at least 8 characters.'),
+        ),
       );
       return;
     }
     if (newPassword != confirm) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Passwords do not match.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Passwords do not match.')));
       return;
     }
 
@@ -73,20 +75,30 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
     try {
       await ref
           .read(authRepositoryProvider)
-          .resetPassword(email: email, otpCode: otpCode, newPassword: newPassword);
+          .resetPassword(
+            email: email,
+            otpCode: otpCode,
+            newPassword: newPassword,
+          );
       succeeded = true;
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Password reset successfully. Please log in.')),
+        const SnackBar(
+          content: Text('Password reset successfully. Please log in.'),
+        ),
       );
       context.go(AppRouter.loginPath);
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Something went wrong. Please try again.')),
+        const SnackBar(
+          content: Text('Something went wrong. Please try again.'),
+        ),
       );
     } finally {
       // Stay disabled on success: we're navigating away and the OTP is spent.
@@ -98,7 +110,9 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final double systemBottomInset = MediaQuery.of(context).viewPadding.bottom;
-    final Map<String, String> qp = GoRouterState.of(context).uri.queryParameters;
+    final Map<String, String> qp = GoRouterState.of(
+      context,
+    ).uri.queryParameters;
     final String email = (qp['email'] ?? '').trim();
     final String loginType = (qp['type'] ?? '').trim();
 
@@ -141,10 +155,10 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
                     onPressed: _isLoading
                         ? null
                         : () => context.go(
-                              loginType.isEmpty
-                                  ? AppRouter.loginPath
-                                  : '${AppRouter.loginPath}?type=${Uri.encodeComponent(loginType)}&force=true',
-                            ),
+                            loginType.isEmpty
+                                ? AppRouter.loginPath
+                                : '${AppRouter.loginPath}?type=${Uri.encodeComponent(loginType)}&force=true',
+                          ),
                     icon: const Icon(Icons.arrow_back_rounded),
                     color: scheme.primary,
                   ),

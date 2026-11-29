@@ -117,6 +117,20 @@ final industryTypeNamesForCategoryProvider = FutureProvider.family
         verificationRepositoryProvider,
       );
       final String normalizedCategory = category.trim().toLowerCase();
+      if (normalizedCategory == 'human') {
+        // Profile / onboarding industry is validated against the Human list
+        // (industry profile alignment). Never fall back to the legacy
+        // `entity_type=organization` list here.
+        final List<VerificationIndustryType> humanList = await repo
+            .getIndustryTypes(entityType: 'human');
+        final Map<String, String> humanNames = <String, String>{};
+        for (final VerificationIndustryType item in humanList) {
+          final String name = item.name.trim();
+          if (name.isEmpty) continue;
+          humanNames.putIfAbsent(name.toLowerCase(), () => name);
+        }
+        return humanNames.values.toList();
+      }
       final List<VerificationTypeDefinition> verificationTypes = await repo
           .getVerificationTypes(category: normalizedCategory);
       final List<VerificationIndustryType> catalogue = await repo
@@ -434,9 +448,18 @@ class VerificationRepository {
     return const <VerificationCategory>[];
   }
 
-  Future<List<VerificationIndustryType>> getIndustryTypes() async {
+  /// `GET /verification/industry-types`. Pass `entityType: 'human'` for the
+  /// list that Profile/onboarding industry and Human batches are validated
+  /// against. `entity_type=organization` is legacy — don't use it for pickers.
+  Future<List<VerificationIndustryType>> getIndustryTypes({
+    String? entityType,
+  }) async {
+    final String type = (entityType ?? '').trim();
     final dynamic res = await _api.verificationGetAny(
       '/verification/industry-types',
+      queryParameters: type.isEmpty
+          ? null
+          : <String, dynamic>{'entity_type': type},
     );
     Iterable<dynamic> rawItems;
     if (res is List) {
@@ -1079,12 +1102,19 @@ class VerificationRepository {
     String? state,
     String? country,
     String? schemaName,
+    String? industryType,
   }) async {
     final String? schema = _cleanSchemaName(schemaName);
+    final List<String> industries = (industryType ?? '')
+        .split(',')
+        .map((String s) => s.trim())
+        .where((String s) => s.isNotEmpty)
+        .toList();
     final Map<String, dynamic> res = await _api.verificationPost(
       '/verification/single/human',
       data: <String, dynamic>{
         'full_name': fullName.trim(),
+        if (industries.isNotEmpty) 'industry_type': industries,
         if (dob != null && dob.trim().isNotEmpty) 'dob': dob.trim(),
         'phone_number': phoneNumber.trim(),
         'email': email.trim(),

@@ -311,10 +311,13 @@ class _IndividualReportsPageState extends State<IndividualReportsPage> {
                                       height: s(20),
                                       decoration: BoxDecoration(
                                         color: Colors.white,
-                                        borderRadius: BorderRadius.circular(s(6)),
+                                        borderRadius: BorderRadius.circular(
+                                          s(6),
+                                        ),
                                         border: Border.all(
-                                          color: AppColors.border
-                                              .withValues(alpha: 0.75),
+                                          color: AppColors.border.withValues(
+                                            alpha: 0.75,
+                                          ),
                                         ),
                                       ),
                                       alignment: Alignment.center,
@@ -345,15 +348,18 @@ class _IndividualReportsPageState extends State<IndividualReportsPage> {
                                   ),
                                 )
                               else
-                                for (int i = 0; i < visibleReports.length; i++)
-                                  ...<Widget>[
-                                    _ReportCard(
-                                      scale: scale,
-                                      report: visibleReports[i],
-                                    ),
-                                    if (i != visibleReports.length - 1)
-                                      SizedBox(height: s(12)),
-                                  ],
+                                for (
+                                  int i = 0;
+                                  i < visibleReports.length;
+                                  i++
+                                ) ...<Widget>[
+                                  _ReportCard(
+                                    scale: scale,
+                                    report: visibleReports[i],
+                                  ),
+                                  if (i != visibleReports.length - 1)
+                                    SizedBox(height: s(12)),
+                                ],
                             ],
                           ),
                         ),
@@ -653,10 +659,7 @@ class _StatChip extends StatelessWidget {
     double s(double v) => v * scale;
 
     return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: s(10),
-        vertical: s(9),
-      ),
+      padding: EdgeInsets.symmetric(horizontal: s(10), vertical: s(9)),
       decoration: BoxDecoration(
         color: const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(s(14)),

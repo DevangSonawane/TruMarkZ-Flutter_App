@@ -58,9 +58,7 @@ class SkillItem {
         ? rawDocuments
               .whereType<Map>()
               .map(
-                (Map e) => SkillDocument.fromJson(
-                  Map<String, dynamic>.from(e),
-                ),
+                (Map e) => SkillDocument.fromJson(Map<String, dynamic>.from(e)),
               )
               .toList()
         : <SkillDocument>[];
@@ -102,8 +100,7 @@ class SkillsMeResponse {
           ? rawSkills
                 .whereType<Map>()
                 .map(
-                  (Map e) =>
-                      SkillItem.fromJson(Map<String, dynamic>.from(e)),
+                  (Map e) => SkillItem.fromJson(Map<String, dynamic>.from(e)),
                 )
                 .toList()
           : <SkillItem>[],
@@ -146,8 +143,7 @@ extension SkillTreeSkillTypeX on SkillTreeSkillType {
     SkillTreeSkillType.project => 'e.g. Internal CRM revamp, Hackathon winner',
   };
 
-  bool get requiresInstitution =>
-      this == SkillTreeSkillType.education;
+  bool get requiresInstitution => this == SkillTreeSkillType.education;
 }
 
 SkillTreeSkillType skillTypeFromValue(String value) {

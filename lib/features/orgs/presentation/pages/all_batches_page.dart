@@ -74,9 +74,7 @@ class _AllBatchesPageState extends ConsumerState<AllBatchesPage> {
 
     final double safeBottom = MediaQuery.viewPaddingOf(context).bottom;
     final double screenWidth = MediaQuery.sizeOf(context).width;
-    final double contentWidth = screenWidth < refWidth
-        ? screenWidth
-        : refWidth;
+    final double contentWidth = screenWidth < refWidth ? screenWidth : refWidth;
 
     return Scaffold(
       backgroundColor: AppColors.brandBlue,
@@ -120,9 +118,8 @@ class _AllBatchesPageState extends ConsumerState<AllBatchesPage> {
                           _FilterBar(
                             filters: _filters,
                             selectedIndex: _tab.index,
-                            onSelected: (int index) => setState(
-                              () => _tab = _BatchTab.values[index],
-                            ),
+                            onSelected: (int index) =>
+                                setState(() => _tab = _BatchTab.values[index]),
                           ),
                           const SizedBox(height: 16),
                           _SearchField(controller: _searchController),
@@ -305,10 +302,7 @@ class _BatchesListBody extends StatelessWidget {
       );
     }
     if (dataAsync.hasError) {
-      return _ErrorCard(
-        message: dataAsync.error.toString(),
-        onRetry: onRetry,
-      );
+      return _ErrorCard(message: dataAsync.error.toString(), onRetry: onRetry);
     }
     if (filtered.isEmpty) {
       return _EmptyState(hasQuery: hasQuery);
@@ -377,10 +371,7 @@ class _BatchRowCard extends StatelessWidget {
           },
           borderRadius: BorderRadius.circular(15),
           child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 11,
-              vertical: 12,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 12),
             child: Row(
               children: <Widget>[
                 Container(
@@ -417,8 +408,7 @@ class _BatchRowCard extends StatelessWidget {
                           if (item.reportsProtected) ...<Widget>[
                             const SizedBox(width: 6),
                             const Tooltip(
-                              message:
-                                  'Reports require the holder\'s approval',
+                              message: 'Reports require the holder\'s approval',
                               child: Icon(
                                 LucideIcons.lock,
                                 size: 13,
@@ -521,8 +511,7 @@ class _EmptyState extends StatelessWidget {
           if (!hasQuery) ...<Widget>[
             const SizedBox(height: 18),
             FilledButton(
-              onPressed: () =>
-                  context.push(AppRouter.batchTypeSelectionPath),
+              onPressed: () => context.push(AppRouter.batchTypeSelectionPath),
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.brandBlue,
                 foregroundColor: Colors.white,

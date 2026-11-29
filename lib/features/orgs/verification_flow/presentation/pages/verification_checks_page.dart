@@ -7,10 +7,12 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../../core/router/app_router.dart';
 import '../../../../../core/theme/app_colors.dart';
+import '../../../../../core/models/auth_models.dart';
 import '../../../../../core/models/verification_models.dart';
 import '../../../../../core/widgets/org_top_bar.dart';
 import '../../../../auth/application/auth_notifier.dart';
 import '../../../data/verification_repository.dart';
+import 'human_batch_industry.dart';
 import 'product_verification_checks_catalog.dart';
 
 class VerificationChecksPage extends ConsumerStatefulWidget {
@@ -129,9 +131,15 @@ class _VerificationChecksPageState
       );
     }
     final String fromRoute = (qp['industry'] ?? '').trim();
-    final String fromProfile =
-        (ref.read(authNotifierProvider).value?.userProfile?.industry ?? '')
-            .trim();
+    final UserProfile? profile = ref
+        .read(authNotifierProvider)
+        .value
+        ?.userProfile;
+    // Human flows use the backend-resolved batch industry (Technology → IT);
+    // product flows keep the saved profile industry.
+    final String fromProfile = nextFlow == 'product'
+        ? (profile?.industry ?? '').trim()
+        : resolveHumanBatchIndustry(profile).industry;
 
     final String next = fromRoute.isNotEmpty
         ? fromRoute
@@ -315,9 +323,7 @@ class _VerificationChecksPageState
                     children: <Widget>[
                       Padding(
                         padding: EdgeInsets.fromLTRB(s(16), s(8), s(16), 0),
-                        child: const OrgTopBar(
-                          title: 'Verification Checks',
-                        ),
+                        child: const OrgTopBar(title: 'Verification Checks'),
                       ),
                       SizedBox(height: s(21)),
                       Expanded(

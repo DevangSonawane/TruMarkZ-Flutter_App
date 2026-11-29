@@ -12,11 +12,10 @@ final notificationRepositoryProvider = Provider<NotificationRepository>((ref) {
 /// The backend has no real-time delivery, so this is a plain
 /// re-fetch-and-refresh provider: invalidate it to pick up new
 /// notifications (new_flutter_trumarkz.md §13d).
-final orgNotificationsProvider = FutureProvider.autoDispose<
-  List<OrgNotification>
->((ref) async {
-  return ref.read(notificationRepositoryProvider).getNotifications();
-});
+final orgNotificationsProvider =
+    FutureProvider.autoDispose<List<OrgNotification>>((ref) async {
+      return ref.read(notificationRepositoryProvider).getNotifications();
+    });
 
 class NotificationRepository {
   NotificationRepository(this._api);
@@ -60,9 +59,7 @@ class NotificationRepository {
 
     return rawItems
         .whereType<Map>()
-        .map(
-          (Map e) => OrgNotification.fromJson(Map<String, dynamic>.from(e)),
-        )
+        .map((Map e) => OrgNotification.fromJson(Map<String, dynamic>.from(e)))
         .where((OrgNotification item) => item.id.isNotEmpty)
         .toList();
   }

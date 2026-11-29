@@ -13,4 +13,3 @@ class PendingLogin {
 }
 
 final pendingLoginProvider = StateProvider<PendingLogin?>((ref) => null);
-

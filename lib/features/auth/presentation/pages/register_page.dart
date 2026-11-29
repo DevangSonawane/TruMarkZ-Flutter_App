@@ -216,16 +216,11 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                             onPressed: () => context.push(
                               AppRouter.orgInterestSelectionPath,
                             ),
-                            icon: const Icon(
-                              Icons.science_outlined,
-                              size: 16,
-                            ),
+                            icon: const Icon(Icons.science_outlined, size: 16),
                             label: const Text('TEST: Service type setup'),
                             style: OutlinedButton.styleFrom(
                               foregroundColor: const Color(0xFF1B3387),
-                              side: const BorderSide(
-                                color: Color(0xFF1B3387),
-                              ),
+                              side: const BorderSide(color: Color(0xFF1B3387)),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(999),
                               ),

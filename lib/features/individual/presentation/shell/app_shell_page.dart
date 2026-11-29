@@ -37,15 +37,16 @@ class IndividualShellPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final String location = GoRouterState.of(context).uri.toString();
     final int currentIndex = _indexForLocation(location);
-    final bool isVerificationFlow = location.startsWith(
-          AppRouter.individualVerificationIndustryPath,
-        ) ||
+    final bool isVerificationFlow =
+        location.startsWith(AppRouter.individualVerificationIndustryPath) ||
         location.startsWith(AppRouter.individualVerificationChecksPath) ||
         location.startsWith(AppRouter.individualVerificationUploadPath) ||
         location.startsWith(
           AppRouter.individualVerificationCertificatePreviewPath,
         ) ||
-        location.startsWith(AppRouter.individualVerificationCostBreakdownPath) ||
+        location.startsWith(
+          AppRouter.individualVerificationCostBreakdownPath,
+        ) ||
         location.startsWith(AppRouter.individualVerificationCompletionPath) ||
         location.startsWith(AppRouter.individualScanPath) ||
         location.startsWith(AppRouter.individualSkillTreeBuildPath) ||

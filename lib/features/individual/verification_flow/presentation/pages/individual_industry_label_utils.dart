@@ -7,10 +7,7 @@ const List<String> kIndividualIndustryOptions = <String>[
   'Others',
 ];
 
-String summarizeIndividualIndustryLabel(
-  String raw, {
-  String fallback = '',
-}) {
+String summarizeIndividualIndustryLabel(String raw, {String fallback = ''}) {
   final String value = raw.trim();
   if (value.isEmpty) return fallback;
 

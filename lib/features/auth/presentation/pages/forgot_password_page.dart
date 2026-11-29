@@ -32,34 +32,39 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
   Future<void> _onSend() async {
     final String email = _emailController.text.trim();
     if (email.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter your email.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Please enter your email.')));
       return;
     }
 
     setState(() => _isLoading = true);
     try {
-      final Map<String, String> qp =
-          GoRouterState.of(context).uri.queryParameters;
+      final Map<String, String> qp = GoRouterState.of(
+        context,
+      ).uri.queryParameters;
       final String loginType = (qp['type'] ?? '').trim();
       await ref.read(authRepositoryProvider).forgotPassword(email);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('If this account exists, an OTP has been sent.')),
+        const SnackBar(
+          content: Text('If this account exists, an OTP has been sent.'),
+        ),
       );
       context.go(
         '${AppRouter.resetPasswordPath}?email=${Uri.encodeComponent(email)}${loginType.isEmpty ? '' : '&type=${Uri.encodeComponent(loginType)}'}&force=true',
       );
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Something went wrong. Please try again.')),
+        const SnackBar(
+          content: Text('Something went wrong. Please try again.'),
+        ),
       );
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -70,7 +75,9 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final double systemBottomInset = MediaQuery.of(context).viewPadding.bottom;
-    final Map<String, String> qp = GoRouterState.of(context).uri.queryParameters;
+    final Map<String, String> qp = GoRouterState.of(
+      context,
+    ).uri.queryParameters;
     final String loginType = (qp['type'] ?? '').trim();
 
     return Scaffold(
@@ -191,10 +198,10 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
                         onPressed: _isLoading
                             ? null
                             : () => context.go(
-                                  loginType.isEmpty
-                                      ? '${AppRouter.loginPath}?force=true'
-                                      : '${AppRouter.loginPath}?type=${Uri.encodeComponent(loginType)}&force=true',
-                                ),
+                                loginType.isEmpty
+                                    ? '${AppRouter.loginPath}?force=true'
+                                    : '${AppRouter.loginPath}?type=${Uri.encodeComponent(loginType)}&force=true',
+                              ),
                         style: TextButton.styleFrom(
                           foregroundColor: scheme.primary,
                           padding: EdgeInsets.zero,

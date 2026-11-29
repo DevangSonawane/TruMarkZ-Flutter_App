@@ -25,6 +25,7 @@ import '../../../data/verification_repository.dart';
 import '../widgets/ocr_review_editors.dart';
 import '../widgets/ocr_review_table.dart';
 import '../widgets/schema_config_selector.dart';
+import 'human_batch_industry.dart';
 
 /// Full-page OCR Human flow: documents → review (Form or Table) → Costing →
 /// submission status.
@@ -3278,6 +3279,16 @@ class _OcrDocumentsFlowPageState extends ConsumerState<OcrDocumentsFlowPage> {
   /// Costing confirmation is the only point at which an OCR draft becomes a
   /// batch. Nothing is created while the table is open.
   Future<void> _openCostingForDraft() async {
+    // Stop before costing when the Profile industry can't be used for a
+    // Human batch (industry profile alignment).
+    if (humanBatchIndustryOrWarn(
+          context: context,
+          ref: ref,
+          fallback: _industry,
+        ) ==
+        null) {
+      return;
+    }
     final Uri paymentUri = Uri(
       path: AppRouter.perUnitCostBreakdownPath,
       queryParameters: <String, String>{
@@ -3334,6 +3345,12 @@ class _OcrDocumentsFlowPageState extends ConsumerState<OcrDocumentsFlowPage> {
       );
       return;
     }
+    final String? batchIndustry = humanBatchIndustryOrWarn(
+      context: context,
+      ref: ref,
+      fallback: _industry,
+    );
+    if (batchIndustry == null) return;
     setState(() => _isUploadingDocs = true);
     final String batchName = _batchNameController.text.trim();
     try {
@@ -3386,7 +3403,7 @@ class _OcrDocumentsFlowPageState extends ConsumerState<OcrDocumentsFlowPage> {
       );
       final BulkUploadResponse res = await repo.bulkUploadDocuments(
         batchName: batchName,
-        industryType: _industry.trim().isEmpty ? null : _industry.trim(),
+        industryType: batchIndustry.isEmpty ? null : batchIndustry,
         verificationTypes: _verificationTypesCsv().isEmpty
             ? null
             : _verificationTypesCsv(),

@@ -108,9 +108,7 @@ class SkillTreeRepository {
         message: 'Could not determine your skill tree owner.',
       );
     }
-    await _api.deleteAny(
-      '/skills/all/${Uri.encodeComponent(individualId)}',
-    );
+    await _api.deleteAny('/skills/all/${Uri.encodeComponent(individualId)}');
   }
 
   Future<SkillDocument> uploadSkillDocument({
@@ -119,9 +117,7 @@ class SkillTreeRepository {
     required PickedFile file,
   }) async {
     final FormData formData = FormData();
-    formData.fields.add(
-      MapEntry('document_label', documentLabel.trim()),
-    );
+    formData.fields.add(MapEntry('document_label', documentLabel.trim()));
     formData.files.add(
       MapEntry(
         'file',

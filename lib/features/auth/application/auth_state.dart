@@ -32,8 +32,9 @@ class AuthState {
       userId: userId ?? this.userId,
       loginType: loginType ?? this.loginType,
       userProfile: userProfile ?? this.userProfile,
-      errorMessage:
-          identical(errorMessage, _sentinel) ? this.errorMessage : errorMessage as String?,
+      errorMessage: identical(errorMessage, _sentinel)
+          ? this.errorMessage
+          : errorMessage as String?,
       isLoading: isLoading ?? this.isLoading,
     );
   }

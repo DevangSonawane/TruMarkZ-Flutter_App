@@ -325,6 +325,9 @@ class UserProfile {
     required this.storagePath,
     required this.createdAt,
     this.permissionMode,
+    this.batchIndustryType,
+    this.industryTypeStatus,
+    this.industryTypeMessage,
   });
 
   final String id;
@@ -364,6 +367,34 @@ class UserProfile {
   /// Effective consent mode for this organization.
   OrgPermissionMode get effectivePermissionMode =>
       permissionMode ?? OrgPermissionMode.openSearch;
+
+  /// Industry to send when creating a Human batch (`batch_industry_type`).
+  /// Organization accounts only. `null` when the saved industry is
+  /// unsupported/unset, or when the backend couldn't resolve it.
+  final String? batchIndustryType;
+
+  /// How the saved industry relates to the Human list
+  /// (`supported` / `mapped` / `unsupported` / `unset`), or `null` = unknown.
+  final String? industryTypeStatus;
+
+  /// Text to show when the user must update their Profile industry.
+  final String? industryTypeMessage;
+
+  String get _normalizedIndustryStatus =>
+      (industryTypeStatus ?? '').trim().toLowerCase();
+
+  /// The saved industry is no longer in the Human list.
+  bool get isIndustryUnsupported => _normalizedIndustryStatus == 'unsupported';
+
+  /// No industry saved yet.
+  bool get isIndustryUnset => _normalizedIndustryStatus == 'unset';
+
+  /// The backend sent none of the alignment fields — treat as unknown and
+  /// never block on it.
+  bool get isIndustryAlignmentUnknown =>
+      batchIndustryType == null &&
+      industryTypeStatus == null &&
+      industryTypeMessage == null;
 
   String? get phoneNumber => mobile;
   String? get gstin => gstNumber;
@@ -448,6 +479,9 @@ class UserProfile {
       permissionMode: OrgPermissionMode.fromWire(
         json['permission_mode'] ?? json['permissionMode'],
       ),
+      batchIndustryType: _readStringOrNull(json['batch_industry_type']),
+      industryTypeStatus: _readStringOrNull(json['industry_type_status']),
+      industryTypeMessage: _readStringOrNull(json['industry_type_message']),
     );
   }
 }

@@ -127,11 +127,7 @@ class OrgTopBar extends StatelessWidget {
             behavior: HitTestBehavior.opaque,
             child: const Padding(
               padding: EdgeInsets.all(7),
-              child: Icon(
-                LucideIcons.userRound,
-                color: Colors.white,
-                size: 23,
-              ),
+              child: Icon(LucideIcons.userRound, color: Colors.white, size: 23),
             ),
           ),
         ],

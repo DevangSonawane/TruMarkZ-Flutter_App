@@ -56,9 +56,7 @@ class DeepLinkService {
         (uri.queryParameters['requires_onboarding'] ?? '').toLowerCase() ==
         'true';
     final String loginTypeRaw =
-        (uri.queryParameters['login_type'] ??
-                uri.queryParameters['type'] ??
-                '')
+        (uri.queryParameters['login_type'] ?? uri.queryParameters['type'] ?? '')
             .trim()
             .toLowerCase();
     final String loginType = loginTypeRaw == 'organization'

@@ -218,15 +218,15 @@ class _ProductSectorSelectorPageState
                                                 shrinkWrap: true,
                                                 physics:
                                                     const NeverScrollableScrollPhysics(),
-                                                 gridDelegate:
-                                                     SliverGridDelegateWithFixedCrossAxisCount(
-                                                       crossAxisCount: columns,
-                                                       mainAxisSpacing:
-                                                           AppSpacing.x3,
-                                                       crossAxisSpacing:
-                                                           AppSpacing.x3,
-                                                       childAspectRatio: 0.78,
-                                                     ),
+                                                gridDelegate:
+                                                    SliverGridDelegateWithFixedCrossAxisCount(
+                                                      crossAxisCount: columns,
+                                                      mainAxisSpacing:
+                                                          AppSpacing.x3,
+                                                      crossAxisSpacing:
+                                                          AppSpacing.x3,
+                                                      childAspectRatio: 0.78,
+                                                    ),
                                                 itemBuilder:
                                                     (
                                                       BuildContext context,
@@ -239,7 +239,8 @@ class _ProductSectorSelectorPageState
                                                           sector.id;
                                                       return _SectorCard(
                                                         title: sector.title,
-                                                        imageAsset: sector.imageAsset,
+                                                        imageAsset:
+                                                            sector.imageAsset,
                                                         selected: selected,
                                                         onTap: () {
                                                           setState(() {
@@ -306,9 +307,11 @@ String _imageAssetForSector(String title) {
   if (lower.contains('beauty') || lower.contains('cosmetic')) {
     return 'assets/images/sectors/beauty.jpg';
   }
-  if (lower.contains('agriculture')) return 'assets/images/sectors/agriculture.jpg';
+  if (lower.contains('agriculture'))
+    return 'assets/images/sectors/agriculture.jpg';
   if (lower.contains('health')) return 'assets/images/sectors/healthcare.jpg';
-  if (lower.contains('industrial')) return 'assets/images/sectors/industrial.jpg';
+  if (lower.contains('industrial'))
+    return 'assets/images/sectors/industrial.jpg';
   if (lower.contains('insurance')) return 'assets/images/sectors/insurance.jpg';
   if (lower.contains('luxury')) return 'assets/images/sectors/luxury.jpg';
   if (lower.contains('ev') || lower.contains('automotive')) {
@@ -348,7 +351,6 @@ String _descriptionForWarrantySupport(String warrantySupport) {
   }
 }
 
-
 /// Home-style sector tile: photo box on top, label underneath.
 /// No overlays on the image — selection shows as a blue ring + check.
 class _SectorCard extends StatelessWidget {
@@ -377,9 +379,7 @@ class _SectorCard extends StatelessWidget {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(15),
                 border: Border.all(
-                  color: selected
-                      ? AppColors.brandBlue
-                      : AppColors.divider,
+                  color: selected ? AppColors.brandBlue : AppColors.divider,
                   width: selected ? 2.5 : 1,
                 ),
                 boxShadow: <BoxShadow>[
@@ -428,10 +428,7 @@ class _SectorCard extends StatelessWidget {
                           decoration: BoxDecoration(
                             color: AppColors.brandBlue,
                             borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: Colors.white,
-                              width: 2,
-                            ),
+                            border: Border.all(color: Colors.white, width: 2),
                           ),
                           child: const Icon(
                             Icons.check_rounded,
@@ -453,9 +450,7 @@ class _SectorCard extends StatelessWidget {
             textAlign: TextAlign.center,
             style: TextStyle(
               fontFamily: 'Inter',
-              color: selected
-                  ? AppColors.brandBlue
-                  : AppColors.textPrimary,
+              color: selected ? AppColors.brandBlue : AppColors.textPrimary,
               fontSize: 14,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
               letterSpacing: -0.1,

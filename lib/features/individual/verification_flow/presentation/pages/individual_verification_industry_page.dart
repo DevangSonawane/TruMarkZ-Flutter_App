@@ -194,12 +194,17 @@ class _IndividualVerificationIndustryPageState
                                       ),
                                     ),
                                     SizedBox(height: s(24)),
-                                    for (int i = 0; i < _industries.length; i++) ...<Widget>[
+                                    for (
+                                      int i = 0;
+                                      i < _industries.length;
+                                      i++
+                                    ) ...<Widget>[
                                       _IndustryCard(
                                         scale: scale,
                                         option: _industries[i],
-                                        selected: _selectedIndustryIds
-                                            .contains(_industries[i].id),
+                                        selected: _selectedIndustryIds.contains(
+                                          _industries[i].id,
+                                        ),
                                         onTap: () => setState(() {
                                           if (_selectedIndustryIds.contains(
                                             _industries[i].id,
@@ -308,7 +313,11 @@ class _IndustryCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(s(14)),
                 ),
                 alignment: Alignment.center,
-                child: Icon(option.icon, color: AppColors.brandBlue, size: s(22)),
+                child: Icon(
+                  option.icon,
+                  color: AppColors.brandBlue,
+                  size: s(22),
+                ),
               ),
               SizedBox(width: s(14)),
               Expanded(
@@ -340,11 +349,13 @@ class _IndustryCard extends StatelessWidget {
                 ),
               ),
               Icon(
-                selected ? Icons.check_circle_rounded : Icons.chevron_right_rounded,
-              color: selected ? AppColors.brandBlue : const Color(0xFFCBD5E1),
-              size: s(24),
-            ),
-          ],
+                selected
+                    ? Icons.check_circle_rounded
+                    : Icons.chevron_right_rounded,
+                color: selected ? AppColors.brandBlue : const Color(0xFFCBD5E1),
+                size: s(24),
+              ),
+            ],
           ),
         ),
       ),
@@ -353,10 +364,7 @@ class _IndustryCard extends StatelessWidget {
 }
 
 class _BottomNav extends StatelessWidget {
-  const _BottomNav({
-    required this.scale,
-    required this.child,
-  });
+  const _BottomNav({required this.scale, required this.child});
 
   final double scale;
   final Widget child;

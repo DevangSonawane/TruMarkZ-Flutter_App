@@ -8,8 +8,8 @@ class ThemeScope extends InheritedWidget {
   final ThemeController controller;
 
   static ThemeController of(BuildContext context) {
-    final ThemeScope? scope =
-        context.dependOnInheritedWidgetOfExactType<ThemeScope>();
+    final ThemeScope? scope = context
+        .dependOnInheritedWidgetOfExactType<ThemeScope>();
     assert(scope != null, 'ThemeController not found in widget tree.');
     return scope!.controller;
   }

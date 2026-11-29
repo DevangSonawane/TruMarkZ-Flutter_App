@@ -12,6 +12,7 @@ import '../../../../../core/widgets/tmz_button.dart';
 import '../../../../auth/application/auth_notifier.dart';
 import '../../../../auth/data/auth_repository.dart';
 import '../../../data/verification_repository.dart';
+import '../../../verification_flow/presentation/pages/human_batch_industry.dart';
 
 class OrgInterestSelectionPage extends ConsumerStatefulWidget {
   const OrgInterestSelectionPage({super.key});
@@ -90,6 +91,13 @@ class _OrgInterestSelectionPageState
               .read(authNotifierProvider.notifier)
               .updateOrganizationProfile(industryType: industryType);
         }
+        // Pick up batch_industry_type / industry_type_status right away so
+        // the first Human batch uses the new industry.
+        try {
+          await ref.read(authNotifierProvider.notifier).refreshCurrentUser();
+        } catch (_) {
+          // Saved already; the profile refreshes again on next load.
+        }
       }
       if (!mounted) return;
       context.go(AppRouter.dashboardPath);
@@ -97,7 +105,7 @@ class _OrgInterestSelectionPageState
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(e.message)));
+      ).showSnackBar(SnackBar(content: Text(friendlyIndustryError(e.message))));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

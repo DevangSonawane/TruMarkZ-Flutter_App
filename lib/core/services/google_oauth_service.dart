@@ -17,9 +17,9 @@ class GoogleOAuthService {
       if (loginHintEmail != null && loginHintEmail.trim().isNotEmpty)
         'login_hint': loginHintEmail.trim(),
     };
-    final Uri uri = Uri.parse('$_baseUrl/auth/google/url').replace(
-      queryParameters: qp,
-    );
+    final Uri uri = Uri.parse(
+      '$_baseUrl/auth/google/url',
+    ).replace(queryParameters: qp);
     final bool ok = await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
     if (!ok) {
       throw Exception('Could not launch Google sign-in URL');

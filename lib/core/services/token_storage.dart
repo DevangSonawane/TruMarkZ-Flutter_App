@@ -5,7 +5,7 @@ final tokenStorageProvider = Provider<TokenStorage>((ref) => TokenStorage());
 
 class TokenStorage {
   TokenStorage({FlutterSecureStorage? storage})
-      : _storage = storage ?? const FlutterSecureStorage();
+    : _storage = storage ?? const FlutterSecureStorage();
 
   static const String _tokenKey = 'auth_token';
   static const String _loginTypeKey = 'login_type';
@@ -14,19 +14,22 @@ class TokenStorage {
 
   final FlutterSecureStorage _storage;
 
-  Future<void> saveToken(String token) => _storage.write(key: _tokenKey, value: token);
+  Future<void> saveToken(String token) =>
+      _storage.write(key: _tokenKey, value: token);
   Future<String?> getToken() => _storage.read(key: _tokenKey);
 
-  Future<void> saveLoginType(String type) => _storage.write(key: _loginTypeKey, value: type);
+  Future<void> saveLoginType(String type) =>
+      _storage.write(key: _loginTypeKey, value: type);
   Future<String?> getLoginType() => _storage.read(key: _loginTypeKey);
 
-  Future<void> saveUserId(String id) => _storage.write(key: _userIdKey, value: id);
+  Future<void> saveUserId(String id) =>
+      _storage.write(key: _userIdKey, value: id);
   Future<String?> getUserId() => _storage.read(key: _userIdKey);
 
   Future<void> saveSkillTreeCompleted(bool value) => _storage.write(
-        key: _skillTreeCompletedKey,
-        value: value ? 'true' : 'false',
-      );
+    key: _skillTreeCompletedKey,
+    value: value ? 'true' : 'false',
+  );
 
   Future<bool> isSkillTreeCompleted() async {
     final String? raw = await _storage.read(key: _skillTreeCompletedKey);

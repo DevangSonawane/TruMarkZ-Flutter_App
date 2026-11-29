@@ -14,6 +14,7 @@ import '../../../../core/widgets/tmz_input.dart';
 import '../../../auth/application/auth_notifier.dart';
 import '../../../auth/application/auth_state.dart';
 import '../../data/verification_repository.dart';
+import '../../verification_flow/presentation/pages/human_batch_industry.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
@@ -884,10 +885,15 @@ class _VerificationPrefsSheetState
         .trim()
         .toLowerCase();
     _serviceType = current == 'product' ? 'product' : 'human';
-    _selectedIndustries = (widget.profile?.industryTypes ?? const <String>[])
-        .map((String value) => value.trim())
-        .where((String value) => value.isNotEmpty)
-        .toSet();
+    // An unsupported saved industry (e.g. "Education",
+    // "Logistics & Transportation") isn't in the Human list, so start with
+    // nothing picked and make the user choose a valid one.
+    _selectedIndustries = widget.profile?.isIndustryUnsupported == true
+        ? <String>{}
+        : (widget.profile?.industryTypes ?? const <String>[])
+              .map((String value) => value.trim())
+              .where((String value) => value.isNotEmpty)
+              .toSet();
   }
 
   Future<void> _save() async {
@@ -921,7 +927,7 @@ class _VerificationPrefsSheetState
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorText = e.message;
+        _errorText = friendlyIndustryError(e.message);
       });
     } catch (_) {
       if (!mounted) return;
@@ -985,6 +991,24 @@ class _VerificationPrefsSheetState
                 fontWeight: FontWeight.w700,
               ),
             ),
+            if (widget.profile?.isIndustryUnsupported == true ||
+                widget.profile?.isIndustryUnset == true) ...<Widget>[
+              const SizedBox(height: 4),
+              Text(
+                [
+                  if ((widget.profile?.industryTypes ?? const <String>[])
+                      .isNotEmpty)
+                    'Saved: ${widget.profile!.industryTypes.join(', ')}',
+                  (widget.profile?.industryTypeMessage ?? '').trim().isNotEmpty
+                      ? widget.profile!.industryTypeMessage!.trim()
+                      : 'Please pick an industry from the list below.',
+                ].join('\n'),
+                style: AppTypography.body2.copyWith(
+                  color: const Color(0xFFB45309),
+                  fontSize: 12.5,
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
             industriesAsync.when(
               loading: () => const Padding(
@@ -2144,6 +2168,26 @@ class _OrganisationDetailsCard extends StatelessWidget {
         .where((String value) => value.isNotEmpty)
         .toList();
     final bool hasIndustries = industries.isNotEmpty;
+    // Industry profile alignment: how the saved industry maps onto the
+    // Human list. `mapped` (e.g. Technology → IT) is informational only.
+    final String industryStatus = (profile?.industryTypeStatus ?? '')
+        .trim()
+        .toLowerCase();
+    final String batchIndustry = (profile?.batchIndustryType ?? '').trim();
+    final bool needsIndustryUpdate =
+        industryStatus == 'unsupported' || industryStatus == 'unset';
+    final String industryNotice =
+        (profile?.industryTypeMessage ?? '').trim().isNotEmpty
+        ? profile!.industryTypeMessage!.trim()
+        : industryStatus == 'unset'
+        ? 'Set your industry in Profile before creating a Human batch.'
+        : 'Your saved industry is no longer available. '
+              'Please update your industry in Profile.';
+    final String industryValue = !hasIndustries
+        ? '—'
+        : industryStatus == 'mapped' && batchIndustry.isNotEmpty
+        ? '${industries.join(', ')} (Human batches use $batchIndustry)'
+        : industries.join(', ');
 
     // Consent mode for Human batches. `null` on the wire means the backend
     // has no explicit value, which is Open Search.
@@ -2265,14 +2309,20 @@ class _OrganisationDetailsCard extends StatelessWidget {
             ),
             _InfoRow(
               label: 'Industry Type',
-              value: hasIndustries ? industries.join(', ') : '—',
+              value: industryValue,
               trailing: TextButton.icon(
                 onPressed: onEditIndustryType,
                 icon: Icon(
-                  hasIndustries ? Icons.edit_outlined : Icons.add_rounded,
+                  hasIndustries && !needsIndustryUpdate
+                      ? Icons.edit_outlined
+                      : Icons.add_rounded,
                   size: s(16),
                 ),
-                label: Text(hasIndustries ? 'Edit' : 'Set'),
+                label: Text(
+                  needsIndustryUpdate
+                      ? (hasIndustries ? 'Update' : 'Set')
+                      : (hasIndustries ? 'Edit' : 'Set'),
+                ),
                 style: TextButton.styleFrom(
                   foregroundColor: _profileNavy,
                   visualDensity: VisualDensity.compact,
@@ -2319,7 +2369,76 @@ class _OrganisationDetailsCard extends StatelessWidget {
             ),
           ],
         ),
+        if (needsIndustryUpdate) ...<Widget>[
+          SizedBox(height: s(10)),
+          _IndustryUpdateNotice(
+            message: industryNotice,
+            onUpdate: onEditIndustryType,
+          ),
+        ],
       ],
+    );
+  }
+}
+
+/// Warning shown when the saved industry can't be used for Human batches
+/// (`industry_type_status` = `unsupported` / `unset`).
+class _IndustryUpdateNotice extends StatelessWidget {
+  const _IndustryUpdateNotice({required this.message, required this.onUpdate});
+
+  final String message;
+  final VoidCallback onUpdate;
+
+  @override
+  Widget build(BuildContext context) {
+    final double scale = _FigmaScaleScope.of(context);
+    double s(double v) => v * scale;
+    return Container(
+      padding: EdgeInsets.all(s(12)),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(s(12)),
+        border: Border.all(color: const Color(0xFFFCD34D)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(
+            Icons.warning_amber_rounded,
+            size: s(20),
+            color: const Color(0xFFB45309),
+          ),
+          SizedBox(width: s(8)),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  message,
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: s(12.5),
+                    height: 1.35,
+                    color: const Color(0xFF92400E),
+                  ),
+                ),
+                SizedBox(height: s(6)),
+                TextButton(
+                  onPressed: onUpdate,
+                  style: TextButton.styleFrom(
+                    foregroundColor: _profileNavy,
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    minimumSize: Size.zero,
+                    padding: EdgeInsets.zero,
+                  ),
+                  child: const Text('Choose a new industry'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -68,8 +68,7 @@ class _IndividualProfilePageState extends ConsumerState<IndividualProfilePage> {
     final double bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     final AsyncValue<AuthState> authAsync = ref.watch(authNotifierProvider);
     final profile = authAsync.value?.userProfile;
-    final String displayName =
-        profile?.fullName?.trim().isNotEmpty == true
+    final String displayName = profile?.fullName?.trim().isNotEmpty == true
         ? profile!.fullName!.trim()
         : 'User';
     final String email = profile?.email ?? '';
@@ -80,111 +79,112 @@ class _IndividualProfilePageState extends ConsumerState<IndividualProfilePage> {
         bottom: false,
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
-            final double scale = (constraints.maxWidth / _referenceWidth)
-                .clamp(0.0, 1.0);
+            final double scale = (constraints.maxWidth / _referenceWidth).clamp(
+              0.0,
+              1.0,
+            );
             double s(double v) => v * scale;
 
             return _FigmaScaleScope(
               scale: scale,
               child: Column(
-              children: <Widget>[
-                Padding(
-                  padding: EdgeInsets.fromLTRB(s(16), s(12), s(16), s(12)),
-                  child: Row(
-                    children: <Widget>[
-                      Text(
-                        'Account',
-                        style: TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: s(21),
-                          fontWeight: FontWeight.w600,
-                          height: 19.5 / 21,
-                          color: Colors.white,
+                children: <Widget>[
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(s(16), s(12), s(16), s(12)),
+                    child: Row(
+                      children: <Widget>[
+                        Text(
+                          'Account',
+                          style: TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: s(21),
+                            fontWeight: FontWeight.w600,
+                            height: 19.5 / 21,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const Spacer(),
+                        const Padding(
+                          padding: EdgeInsets.all(7),
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: <Widget>[
+                              Icon(
+                                LucideIcons.bell,
+                                color: Colors.white,
+                                size: 23,
+                              ),
+                              Positioned(
+                                right: 1,
+                                top: 2,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: Color(0xFFFBBF24),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: SizedBox(width: 7, height: 7),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(height: s(16)),
+                  Expanded(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: _panelBg,
+                        borderRadius: BorderRadius.vertical(
+                          top: Radius.circular(s(20)),
                         ),
                       ),
-                      const Spacer(),
-                      const Padding(
-                        padding: EdgeInsets.all(7),
-                        child: Stack(
-                          alignment: Alignment.center,
+                      child: SingleChildScrollView(
+                        padding: EdgeInsets.fromLTRB(
+                          s(16),
+                          s(37),
+                          s(16),
+                          s(48) + bottomInset + _bottomNavBarHeight,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: <Widget>[
-                            Icon(
-                              LucideIcons.bell,
-                              color: Colors.white,
-                              size: 23,
+                            _ProfileHeaderCard(
+                              displayName: displayName,
+                              email: email,
+                              isVerified: isVerified,
+                              photoBytes: _profilePhotoBytes,
+                              onPickPhoto: _pickProfilePhoto,
                             ),
-                            Positioned(
-                              right: 1,
-                              top: 2,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: Color(0xFFFBBF24),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: SizedBox(width: 7, height: 7),
-                              ),
+                            SizedBox(height: s(24)),
+                            _GeneralInfoCard(profile: profile),
+                            SizedBox(height: s(24)),
+                            _SecurityPrivacyCard(
+                              emailVerified: profile?.emailVerified == true,
+                              mobileVerified: profile?.mobileVerified == true,
+                              profileVisible: _profileVisible,
+                              onProfileVisibleChanged: (bool v) =>
+                                  setState(() => _profileVisible = v),
+                            ),
+                            SizedBox(height: s(24)),
+                            _IdentityRecordsCard(
+                              idDocumentName: _idDocument?.name,
+                              certificateName: _certificateDocument?.name,
+                              onUploadId: _pickIdDocument,
+                              onUploadCertificate: _pickCertificateDocument,
+                            ),
+                            SizedBox(height: s(24)),
+                            _LogoutCard(
+                              onLogout: () =>
+                                  context.go(AppRouter.onboardingPath),
                             ),
                           ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                SizedBox(height: s(16)),
-                Expanded(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: _panelBg,
-                      borderRadius: BorderRadius.vertical(
-                        top: Radius.circular(s(20)),
-                      ),
-                    ),
-                    child: SingleChildScrollView(
-                      padding: EdgeInsets.fromLTRB(
-                        s(16),
-                        s(37),
-                        s(16),
-                        s(48) + bottomInset + _bottomNavBarHeight,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          _ProfileHeaderCard(
-                            displayName: displayName,
-                            email: email,
-                            isVerified: isVerified,
-                            photoBytes: _profilePhotoBytes,
-                            onPickPhoto: _pickProfilePhoto,
-                          ),
-                          SizedBox(height: s(24)),
-                          _GeneralInfoCard(profile: profile),
-                          SizedBox(height: s(24)),
-                          _SecurityPrivacyCard(
-                            emailVerified: profile?.emailVerified == true,
-                            mobileVerified: profile?.mobileVerified == true,
-                            profileVisible: _profileVisible,
-                            onProfileVisibleChanged: (bool v) =>
-                                setState(() => _profileVisible = v),
-                          ),
-                          SizedBox(height: s(24)),
-                          _IdentityRecordsCard(
-                            idDocumentName: _idDocument?.name,
-                            certificateName: _certificateDocument?.name,
-                            onUploadId: _pickIdDocument,
-                            onUploadCertificate: _pickCertificateDocument,
-                          ),
-                          SizedBox(height: s(24)),
-                          _LogoutCard(
-                            onLogout: () => context.go(
-                              AppRouter.onboardingPath,
-                            ),
-                          ),
-                        ],
-                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
               ),
             );
           },
@@ -200,7 +200,8 @@ class _FigmaScaleScope extends InheritedWidget {
   final double scale;
 
   static double of(BuildContext context) {
-    final scope = context.dependOnInheritedWidgetOfExactType<_FigmaScaleScope>();
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<_FigmaScaleScope>();
     return scope?.scale ?? 1.0;
   }
 
@@ -425,10 +426,7 @@ class _FigmaIndividualAvatar extends StatelessWidget {
               height: s(22.37),
               colorFilter: isVerified
                   ? null
-                  : const ColorFilter.mode(
-                      Color(0xFF2563EB),
-                      BlendMode.srcIn,
-                    ),
+                  : const ColorFilter.mode(Color(0xFF2563EB), BlendMode.srcIn),
             ),
           ),
         ),
@@ -986,11 +984,7 @@ class _RecordRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(s(12)),
                 ),
                 alignment: Alignment.center,
-                child: Icon(
-                  icon,
-                  color: const Color(0xFF94A3B8),
-                  size: s(16),
-                ),
+                child: Icon(icon, color: const Color(0xFF94A3B8), size: s(16)),
               ),
               SizedBox(width: s(16)),
               Expanded(

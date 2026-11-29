@@ -27,8 +27,7 @@ class IndividualSkillTreeCompletionPage extends StatelessWidget {
     return OrgVerificationCompletionView(
       headerTitle: 'Verification Submitted',
       title: 'Verification Submitted',
-      subtitle:
-          'Your skill tree was received. The review is now pending.',
+      subtitle: 'Your skill tree was received. The review is now pending.',
       subjectName: subjectName,
       subjectIdLabel: 'Submission ID',
       subjectIdValue: subjectId.isEmpty ? '—' : subjectId,

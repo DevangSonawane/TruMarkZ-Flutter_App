@@ -132,9 +132,7 @@ class _RegistrySearchPageState extends State<RegistrySearchPage> {
               children: <Widget>[
                 Padding(
                   padding: EdgeInsets.fromLTRB(s(16), s(12), s(16), s(12)),
-                  child: const OrgTopBar(
-                    title: 'Organisation Registry Hub',
-                  ),
+                  child: const OrgTopBar(title: 'Organisation Registry Hub'),
                 ),
                 SizedBox(height: s(21)),
                 Expanded(

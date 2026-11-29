@@ -92,9 +92,7 @@ class _BatchProgressPageState extends ConsumerState<BatchProgressPage> {
                           s(16),
                           s(12),
                         ),
-                        child: const OrgTopBar(
-                          title: 'View All Certificates',
-                        ),
+                        child: const OrgTopBar(title: 'View All Certificates'),
                       ),
                       SizedBox(height: s(21)),
                       Expanded(

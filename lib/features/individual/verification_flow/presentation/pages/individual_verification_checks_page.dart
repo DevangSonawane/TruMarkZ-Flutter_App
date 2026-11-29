@@ -322,8 +322,7 @@ class _IndividualVerificationChecksPageState
                                                   (
                                                     BuildContext context,
                                                     int i,
-                                                  ) =>
-                                                      SizedBox(height: s(16)),
+                                                  ) => SizedBox(height: s(16)),
                                               itemCount: apiItems.length,
                                             ),
                                     ),

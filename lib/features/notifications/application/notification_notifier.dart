@@ -100,7 +100,8 @@ class NotificationNotifier extends StateNotifier<NotificationState> {
     try {
       await _repo.markAllAsRead();
       final List<OrgNotification> updated = <OrgNotification>[
-        for (final OrgNotification item in state.items) item.copyWith(isRead: true),
+        for (final OrgNotification item in state.items)
+          item.copyWith(isRead: true),
       ];
       state = state.copyWith(items: updated, clearError: true);
       return true;

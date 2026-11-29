@@ -20,8 +20,8 @@ class IndividualDashboardPage extends ConsumerWidget {
     final AsyncValue<AuthState> authAsync = ref.watch(authNotifierProvider);
     final String displayName =
         authAsync.value?.userProfile?.fullName?.trim().isNotEmpty == true
-            ? authAsync.value!.userProfile!.fullName!.trim()
-            : 'User';
+        ? authAsync.value!.userProfile!.fullName!.trim()
+        : 'User';
 
     final double safeTop = MediaQuery.paddingOf(context).top;
 
@@ -69,10 +69,9 @@ class IndividualDashboardPage extends ConsumerWidget {
                           locationLine1: 'Kandivali, Mumbai',
                           locationLine2: 'Asynk Pvt Ltd',
                           avatarAssetPath: 'assets/icons/dashbaord/profile.png',
-                          onAlertsTap: () =>
-                              context.go(
-                                '${AppRouter.notificationsPath}?flow=individual',
-                              ),
+                          onAlertsTap: () => context.go(
+                            '${AppRouter.notificationsPath}?flow=individual',
+                          ),
                           onProfileTap: () =>
                               context.go(AppRouter.individualProfilePath),
                         ),
@@ -267,11 +266,7 @@ class _HomeHeader extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           child: const Padding(
             padding: EdgeInsets.all(8),
-            child: Icon(
-              LucideIcons.userRound,
-              color: Colors.white,
-              size: 23,
-            ),
+            child: Icon(LucideIcons.userRound, color: Colors.white, size: 23),
           ),
         ),
       ],
@@ -280,10 +275,7 @@ class _HomeHeader extends StatelessWidget {
 }
 
 class _WelcomeMessage extends StatelessWidget {
-  const _WelcomeMessage({
-    required this.greeting,
-    required this.name,
-  });
+  const _WelcomeMessage({required this.greeting, required this.name});
 
   final String greeting;
   final String name;
@@ -595,7 +587,10 @@ class _VerificationStatusCard extends StatelessWidget {
           Row(
             children: <Widget>[
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
                 decoration: BoxDecoration(
                   color: AppColors.warningBg,
                   borderRadius: BorderRadius.circular(999),
@@ -693,11 +688,7 @@ class _QuickActionCircle extends StatelessWidget {
                 ),
                 child: Center(
                   child: iconData != null
-                      ? Icon(
-                          iconData,
-                          color: Colors.white,
-                          size: iconSize,
-                        )
+                      ? Icon(iconData, color: Colors.white, size: iconSize)
                       : SvgPicture.asset(
                           svgAssetPath!,
                           width: iconSize,

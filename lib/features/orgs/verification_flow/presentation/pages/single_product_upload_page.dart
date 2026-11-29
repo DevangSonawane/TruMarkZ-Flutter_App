@@ -112,7 +112,7 @@ class _SingleProductUploadPageState
       ).showSnackBar(SnackBar(content: Text(e.message)));
     } on ApiException catch (e) {
       if (!mounted) return;
-            ScaffoldMessenger.of(
+      ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
@@ -160,57 +160,57 @@ class _SingleProductUploadPageState
         color: AppColors.pageBg,
         child: SafeArea(
           child: Form(
-          key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.all(AppSpacing.x4),
-            children: <Widget>[
-              Text('Add one product', style: AppTypography.display2),
-              const SizedBox(height: AppSpacing.x2),
-              Text(
-                'Create an invite link to upload product documents/images.',
-                style: AppTypography.body2.copyWith(
-                  color: AppColors.textSecondary,
-                  height: 1.25,
+            key: _formKey,
+            child: ListView(
+              padding: const EdgeInsets.all(AppSpacing.x4),
+              children: <Widget>[
+                Text('Add one product', style: AppTypography.display2),
+                const SizedBox(height: AppSpacing.x2),
+                Text(
+                  'Create an invite link to upload product documents/images.',
+                  style: AppTypography.body2.copyWith(
+                    color: AppColors.textSecondary,
+                    height: 1.25,
+                  ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.x4),
-              TextFormField(
-                controller: _categoryId,
-                textInputAction: TextInputAction.next,
-                decoration: _decoration('Category ID', hint: _sector),
-                validator: (String? v) =>
-                    _requiredValidator(v, label: 'Category ID'),
-              ),
-              const SizedBox(height: AppSpacing.x3),
-              TextFormField(
-                controller: _productName,
-                textInputAction: TextInputAction.next,
-                decoration: _decoration('Product Name'),
-                validator: (String? v) =>
-                    _requiredValidator(v, label: 'Product name'),
-              ),
-              const SizedBox(height: AppSpacing.x4),
-              Text('Custom Fields (Optional)', style: AppTypography.heading2),
-              const SizedBox(height: AppSpacing.x2),
-              TextFormField(
-                controller: _customFieldsJson,
-                minLines: 4,
-                maxLines: 8,
-                textInputAction: TextInputAction.newline,
-                decoration: _decoration(
-                  'custom_fields JSON',
-                  hint: '{\n  "serial_number": "...",\n  "model": "..."\n}',
+                const SizedBox(height: AppSpacing.x4),
+                TextFormField(
+                  controller: _categoryId,
+                  textInputAction: TextInputAction.next,
+                  decoration: _decoration('Category ID', hint: _sector),
+                  validator: (String? v) =>
+                      _requiredValidator(v, label: 'Category ID'),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.x5),
-              TMZButton(
-                label: 'Create Invite',
-                icon: Icons.send_rounded,
-                isLoading: _submitting,
-                onPressed: _submitting ? null : _submit,
-              ),
-            ],
-          ),
+                const SizedBox(height: AppSpacing.x3),
+                TextFormField(
+                  controller: _productName,
+                  textInputAction: TextInputAction.next,
+                  decoration: _decoration('Product Name'),
+                  validator: (String? v) =>
+                      _requiredValidator(v, label: 'Product name'),
+                ),
+                const SizedBox(height: AppSpacing.x4),
+                Text('Custom Fields (Optional)', style: AppTypography.heading2),
+                const SizedBox(height: AppSpacing.x2),
+                TextFormField(
+                  controller: _customFieldsJson,
+                  minLines: 4,
+                  maxLines: 8,
+                  textInputAction: TextInputAction.newline,
+                  decoration: _decoration(
+                    'custom_fields JSON',
+                    hint: '{\n  "serial_number": "...",\n  "model": "..."\n}',
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.x5),
+                TMZButton(
+                  label: 'Create Invite',
+                  icon: Icons.send_rounded,
+                  isLoading: _submitting,
+                  onPressed: _submitting ? null : _submit,
+                ),
+              ],
+            ),
           ),
         ),
       ),

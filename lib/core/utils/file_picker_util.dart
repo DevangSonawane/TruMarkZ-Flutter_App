@@ -92,7 +92,11 @@ class FilePickerUtil {
             .replaceAll('.', '')
             .trim();
         files.add(
-          PickedFile(name: name.isEmpty ? 'photo.jpg' : name, bytes: bytes, extension: ext),
+          PickedFile(
+            name: name.isEmpty ? 'photo.jpg' : name,
+            bytes: bytes,
+            extension: ext,
+          ),
         );
       }
       return files;

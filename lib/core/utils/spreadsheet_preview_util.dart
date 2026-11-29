@@ -35,7 +35,11 @@ class SpreadsheetPreviewUtil {
       );
     }
     if (ext == 'xlsx') {
-      return _parseExcel(bytes: bytes, maxColumns: maxColumns, maxRows: maxRows);
+      return _parseExcel(
+        bytes: bytes,
+        maxColumns: maxColumns,
+        maxRows: maxRows,
+      );
     }
     throw FormatException('Unsupported file type: .$ext');
   }
@@ -72,7 +76,10 @@ class SpreadsheetPreviewUtil {
       rows.add(_normalizeRow(r, columns.length));
     }
 
-    final int totalRows = table.skip(1).where((List<dynamic> r) => !_isRowEmpty(r)).length;
+    final int totalRows = table
+        .skip(1)
+        .where((List<dynamic> r) => !_isRowEmpty(r))
+        .length;
     return SpreadsheetPreview(
       sheetName: 'CSV',
       columns: columns,
@@ -150,17 +157,31 @@ class SpreadsheetPreviewUtil {
     final List<String> header = all[headerIndex]
         .map((Data? d) => d?.value?.toString() ?? '')
         .toList();
-    final List<String> columns = _normalizeHeader(header, maxColumns: maxColumns);
+    final List<String> columns = _normalizeHeader(
+      header,
+      maxColumns: maxColumns,
+    );
 
     final List<List<String>> rows = <List<String>>[];
-    for (int i = headerIndex + 1; i < all.length && rows.length < maxRows; i++) {
+    for (
+      int i = headerIndex + 1;
+      i < all.length && rows.length < maxRows;
+      i++
+    ) {
       final List<Data?> r = all[i];
       if (_isExcelRowEmpty(r)) continue;
-      rows.add(r.take(columns.length).map((Data? d) => (d?.value?.toString() ?? '').trim()).toList());
+      rows.add(
+        r
+            .take(columns.length)
+            .map((Data? d) => (d?.value?.toString() ?? '').trim())
+            .toList(),
+      );
     }
 
-    final int totalRows =
-        all.skip(headerIndex + 1).where((List<Data?> r) => !_isExcelRowEmpty(r)).length;
+    final int totalRows = all
+        .skip(headerIndex + 1)
+        .where((List<Data?> r) => !_isExcelRowEmpty(r))
+        .length;
     return SpreadsheetPreview(
       sheetName: sheetName,
       columns: columns,
@@ -169,14 +190,20 @@ class SpreadsheetPreviewUtil {
     );
   }
 
-  static List<String> _normalizeHeader(List<String> header, {required int maxColumns}) {
+  static List<String> _normalizeHeader(
+    List<String> header, {
+    required int maxColumns,
+  }) {
     final List<String> trimmed = header.map((String s) => s.trim()).toList();
     final int length = trimmed.where((String c) => c.isNotEmpty).isEmpty
         ? trimmed.length
         : trimmed.indexWhere((String c) => c.isEmpty) == -1
-            ? trimmed.length
-            : trimmed.indexWhere((String c) => c.isEmpty);
-    final int cols = (length == 0 ? trimmed.length : length).clamp(1, maxColumns);
+        ? trimmed.length
+        : trimmed.indexWhere((String c) => c.isEmpty);
+    final int cols = (length == 0 ? trimmed.length : length).clamp(
+      1,
+      maxColumns,
+    );
 
     final List<String> out = <String>[];
     for (int i = 0; i < cols; i++) {

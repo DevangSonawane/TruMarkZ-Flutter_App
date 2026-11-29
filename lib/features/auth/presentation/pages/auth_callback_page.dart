@@ -17,7 +17,10 @@ class _AuthCallbackPageState extends ConsumerState<AuthCallbackPage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await DeepLinkService.handleUri(widget.uri, ProviderScope.containerOf(context));
+      await DeepLinkService.handleUri(
+        widget.uri,
+        ProviderScope.containerOf(context),
+      );
     });
   }
 
@@ -37,4 +40,3 @@ class _AuthCallbackPageState extends ConsumerState<AuthCallbackPage> {
     );
   }
 }
-

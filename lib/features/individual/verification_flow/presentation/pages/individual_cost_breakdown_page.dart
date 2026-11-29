@@ -27,7 +27,9 @@ class _IndividualCostBreakdownPageState
   bool _isSubmitting = false;
 
   List<String> _selectedChecks(BuildContext context) {
-    final Map<String, String> qp = GoRouterState.of(context).uri.queryParameters;
+    final Map<String, String> qp = GoRouterState.of(
+      context,
+    ).uri.queryParameters;
     final String raw = (qp['checks'] ?? '').trim();
     if (raw.isEmpty) return const <String>[];
     final List<String> ids = raw
@@ -191,14 +193,14 @@ class _IndividualCostBreakdownPageState
                                                 id,
                                             unitCostInr:
                                                 HumanVerificationChecksCatalog
-                                                        .byId[id]
-                                                        ?.priceMinInr ??
-                                                    0,
+                                                    .byId[id]
+                                                    ?.priceMinInr ??
+                                                0,
                                             totalInr:
                                                 HumanVerificationChecksCatalog
-                                                        .byId[id]
-                                                        ?.priceMinInr ??
-                                                    0,
+                                                    .byId[id]
+                                                    ?.priceMinInr ??
+                                                0,
                                           ),
                                       ],
                                       totalInr: total,

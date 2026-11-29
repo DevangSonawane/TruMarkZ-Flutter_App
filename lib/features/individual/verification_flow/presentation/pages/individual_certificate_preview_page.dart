@@ -24,20 +24,26 @@ class _IndividualCertificatePreviewPageState
   int _selectedTemplateIndex = 0;
 
   String _industryLabel(BuildContext context) {
-    final Map<String, String> qp = GoRouterState.of(context).uri.queryParameters;
+    final Map<String, String> qp = GoRouterState.of(
+      context,
+    ).uri.queryParameters;
     final String raw = (qp['industry_label'] ?? qp['industry'] ?? '').trim();
     return summarizeIndividualIndustryLabel(raw, fallback: 'Individual');
   }
 
   String _identityTypeLabel(BuildContext context) {
-    final Map<String, String> qp = GoRouterState.of(context).uri.queryParameters;
+    final Map<String, String> qp = GoRouterState.of(
+      context,
+    ).uri.queryParameters;
     final String label = (qp['identity_type'] ?? '').trim();
     if (label.isNotEmpty) return label;
     return 'Individual';
   }
 
   Future<void> _onContinue(BuildContext context) async {
-    final Map<String, String> qp = GoRouterState.of(context).uri.queryParameters;
+    final Map<String, String> qp = GoRouterState.of(
+      context,
+    ).uri.queryParameters;
     final Object? extra = GoRouterState.of(context).extra;
     final Uri uri = Uri(
       path: AppRouter.individualVerificationCostBreakdownPath,
@@ -136,9 +142,7 @@ class _IndividualCertificatePreviewPageState
                                       padding: EdgeInsets.symmetric(
                                         horizontal: s(16),
                                       ),
-                                      child: _StepProgress(
-                                        scale: scale,
-                                      ),
+                                      child: _StepProgress(scale: scale),
                                     ),
                                     SizedBox(height: s(24)),
                                     Padding(
@@ -295,9 +299,7 @@ class _IndividualCertificatePreviewPageState
 }
 
 class _StepProgress extends StatelessWidget {
-  const _StepProgress({
-    required this.scale,
-  });
+  const _StepProgress({required this.scale});
 
   final double scale;
 

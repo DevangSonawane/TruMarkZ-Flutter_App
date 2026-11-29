@@ -42,7 +42,9 @@ class _NotificationCentrePageState extends ConsumerState<NotificationCentrePage>
     // The backend has no real-time delivery, so a resumed app is the
     // cheapest moment to pick up notifications created while away.
     if (state == AppLifecycleState.resumed && mounted) {
-      ref.read(notificationNotifierProvider.notifier).refresh(showLoader: false);
+      ref
+          .read(notificationNotifierProvider.notifier)
+          .refresh(showLoader: false);
     }
   }
 
@@ -120,9 +122,7 @@ class _NotificationCentrePageState extends ConsumerState<NotificationCentrePage>
         ),
         body: ListView(
           padding: const EdgeInsets.all(AppSpacing.x4),
-          children: const <Widget>[
-            _UpdatesBody(),
-          ],
+          children: const <Widget>[_UpdatesBody()],
         ),
       ),
     );
@@ -156,7 +156,9 @@ class _OrgNotificationsBodyState extends ConsumerState<_OrgNotificationsBody> {
     });
     _pollTimer = Timer.periodic(_pollInterval, (_) {
       if (!mounted) return;
-      ref.read(notificationNotifierProvider.notifier).refresh(showLoader: false);
+      ref
+          .read(notificationNotifierProvider.notifier)
+          .refresh(showLoader: false);
     });
   }
 
@@ -270,7 +272,8 @@ class _OrgNotificationsBodyState extends ConsumerState<_OrgNotificationsBody> {
     }
 
     return RefreshIndicator(
-      onRefresh: () => ref.read(notificationNotifierProvider.notifier).refresh(),
+      onRefresh: () =>
+          ref.read(notificationNotifierProvider.notifier).refresh(),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.fromLTRB(
@@ -282,9 +285,7 @@ class _OrgNotificationsBodyState extends ConsumerState<_OrgNotificationsBody> {
         children: <Widget>[
           Row(
             children: <Widget>[
-              Expanded(
-                child: Text('Updates', style: AppTypography.heading1),
-              ),
+              Expanded(child: Text('Updates', style: AppTypography.heading1)),
               if (state.hasUnread)
                 TextButton.icon(
                   onPressed: _markAllAsRead,
@@ -470,10 +471,7 @@ class _UpdatesBody extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(
-                      'Credential verified',
-                      style: AppTypography.heading2,
-                    ),
+                    Text('Credential verified', style: AppTypography.heading2),
                     const SizedBox(height: AppSpacing.x1),
                     Text(
                       'Your National ID was successfully verified on-chain.',

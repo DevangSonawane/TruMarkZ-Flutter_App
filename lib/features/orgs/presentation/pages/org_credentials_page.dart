@@ -54,8 +54,7 @@ class OrgCredentialsPage extends StatelessWidget {
 
     const double refWidth = 402;
     final double screenWidth = MediaQuery.sizeOf(context).width;
-    final double contentWidth =
-        screenWidth < refWidth ? screenWidth : refWidth;
+    final double contentWidth = screenWidth < refWidth ? screenWidth : refWidth;
     final double safeBottom = MediaQuery.viewPaddingOf(context).bottom;
 
     return Scaffold(
@@ -88,7 +87,8 @@ class OrgCredentialsPage extends StatelessWidget {
                         120 + safeBottom,
                       ),
                       children: <Widget>[
-                        for (final _CredentialCardModel model in cards) ...<Widget>[
+                        for (final _CredentialCardModel model
+                            in cards) ...<Widget>[
                           _CredentialListCard(
                             model: model,
                             onTap: () {

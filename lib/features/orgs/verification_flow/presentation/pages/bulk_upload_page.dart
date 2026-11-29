@@ -32,6 +32,7 @@ import '../../../../../core/services/batch_name_store.dart';
 import '../../../../../core/widgets/org_top_bar.dart';
 import '../../../../../core/widgets/tmz_badge.dart';
 import '../../../../../core/widgets/tmz_button.dart';
+import 'human_batch_industry.dart';
 import 'human_verification_checks_catalog.dart';
 import 'product_verification_checks_catalog.dart';
 
@@ -1330,6 +1331,12 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
                 );
                 return;
               }
+              final String? batchIndustry = humanBatchIndustryOrWarn(
+                context: context,
+                ref: ref,
+                fallback: _industry,
+              );
+              if (batchIndustry == null) return;
               setDialogState(() {
                 isProcessing = true;
                 busyStatus =
@@ -1340,7 +1347,9 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
                   BulkUploadResponse res,
                   Map<int, String> userIdsByIndex,
                 })
-                uploaded = await _uploadOcrDocumentsAndMerge();
+                uploaded = await _uploadOcrDocumentsAndMerge(
+                  industry: batchIndustry,
+                );
                 final BulkUploadResponse uploadedRes = uploaded.res;
                 final Map<int, String> uploadedIds = uploaded.userIdsByIndex;
                 if (!mounted || !dialogContext.mounted) return;
@@ -2083,6 +2092,12 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
       return;
     }
     if (_isUploading) return;
+    final String? batchIndustry = humanBatchIndustryOrWarn(
+      context: context,
+      ref: ref,
+      fallback: _industry,
+    );
+    if (batchIndustry == null) return;
 
     // Permission-based batches need an email for every person, so the file
     // must carry an `email` column (new_flutter_trumarkz.md §12b). The
@@ -2137,7 +2152,7 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
       final BulkUploadResponse res = await repo.bulkUpload(
         batchName: _batchNameController.text.trim(),
         schemaName: _schemaLabel,
-        industryType: _industry.trim().isNotEmpty ? _industry.trim() : null,
+        industryType: batchIndustry.isNotEmpty ? batchIndustry : null,
         verificationTypes: _verificationTypesCsv().isNotEmpty
             ? _verificationTypesCsv()
             : null,
@@ -2246,7 +2261,7 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
   /// drafts. No dialogs, no navigation, so both the smooth attach-sheet flow
   /// and the page-level Upload button can use the exact same sequence.
   Future<({BulkUploadResponse res, Map<int, String> userIdsByIndex})>
-  _uploadOcrDocumentsAndMerge() async {
+  _uploadOcrDocumentsAndMerge({required String industry}) async {
     final VerificationRepository repo = ref.read(
       verificationRepositoryProvider,
     );
@@ -2259,7 +2274,7 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
         : 'document';
     final BulkUploadResponse res = await repo.bulkUploadDocuments(
       batchName: _batchNameController.text.trim(),
-      industryType: _industry.trim().isNotEmpty ? _industry.trim() : null,
+      industryType: industry.trim().isNotEmpty ? industry.trim() : null,
       verificationTypes: verificationTypesCsv.isNotEmpty
           ? verificationTypesCsv
           : null,
@@ -2420,11 +2435,17 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
       );
       return;
     }
+    final String? batchIndustry = humanBatchIndustryOrWarn(
+      context: context,
+      ref: ref,
+      fallback: _industry,
+    );
+    if (batchIndustry == null) return;
 
     setState(() => _isUploading = true);
     try {
       final ({BulkUploadResponse res, Map<int, String> userIdsByIndex})
-      uploaded = await _uploadOcrDocumentsAndMerge();
+      uploaded = await _uploadOcrDocumentsAndMerge(industry: batchIndustry);
       final BulkUploadResponse res = uploaded.res;
       final Map<int, String> userIdsByIndex = uploaded.userIdsByIndex;
 

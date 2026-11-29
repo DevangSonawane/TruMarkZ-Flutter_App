@@ -27,13 +27,19 @@ class AuthErrorPage extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              const Icon(Icons.error_outline_rounded, size: 56, color: Colors.red),
+              const Icon(
+                Icons.error_outline_rounded,
+                size: 56,
+                color: Colors.red,
+              ),
               const SizedBox(height: AppSpacing.x3),
               Text('Something went wrong', style: AppTypography.heading1),
               const SizedBox(height: AppSpacing.x2),
               Text(
                 message ?? 'Please try again.',
-                style: AppTypography.body2.copyWith(color: AppColors.textSecondary),
+                style: AppTypography.body2.copyWith(
+                  color: AppColors.textSecondary,
+                ),
               ),
               const Spacer(),
               SizedBox(
@@ -50,4 +56,3 @@ class AuthErrorPage extends StatelessWidget {
     );
   }
 }
-
