@@ -28,6 +28,7 @@ import '../widgets/schema_config_selector.dart';
 import '../../../../../core/services/batch_name_store.dart';
 import '../../../../../core/widgets/org_top_bar.dart';
 import 'flow_step_progress.dart';
+import 'choose_template_page.dart';
 
 class ProductBulkUploadPage extends ConsumerStatefulWidget {
   const ProductBulkUploadPage({super.key});
@@ -67,6 +68,16 @@ class _ProductBulkUploadPageState extends ConsumerState<ProductBulkUploadPage> {
 
   /// The schema this batch will use (picked or default), for template
   /// columns and column matching.
+  Future<void> _changeTemplate() async {
+    final SchemaTemplatePick? pick = await ChooseTemplatePage.pick(
+      context,
+      spaceType: _schemaSpaceType,
+      current: _schemaLabel,
+    );
+    if (pick == null || !mounted) return;
+    setState(() => _schemaLabel = pick.label);
+  }
+
   String? get _defaultSchemaLabel => SchemaConfigSelector.effectiveConfig(
     ref,
     _schemaSpaceType,
@@ -478,6 +489,9 @@ class _ProductBulkUploadPageState extends ConsumerState<ProductBulkUploadPage> {
 
     final Map<String, String> qp = uri.queryParameters;
     final String previousMode = _mode;
+    // Chosen on the Choose Template step; absent = organization default.
+    final String routeSchema = (qp['schema'] ?? '').trim();
+    _schemaLabel = routeSchema.isEmpty ? null : routeSchema;
 
     final String flowIndustry = (qp['industry'] ?? '').trim();
     if (flowIndustry.isNotEmpty) {
@@ -1045,15 +1059,14 @@ class _ProductBulkUploadPageState extends ConsumerState<ProductBulkUploadPage> {
                                       ),
                                     ),
                                     SizedBox(height: s(16)),
-                                    // Used for the template columns and sent
+                                    // Chosen on the Choose Template step;
+                                    // used for the template columns and sent
                                     // as `schema_name` on batch creation.
-                                    SchemaConfigSelector(
+                                    SchemaTemplateSummary(
                                       spaceType: _schemaSpaceType,
-                                      value: _schemaLabel,
+                                      label: _schemaLabel,
                                       enabled: !_creating,
-                                      padding: EdgeInsets.zero,
-                                      onChanged: (String? v) =>
-                                          setState(() => _schemaLabel = v),
+                                      onChange: _changeTemplate,
                                     ),
                                     if (_checks.isNotEmpty) ...<Widget>[
                                       SizedBox(height: s(16)),

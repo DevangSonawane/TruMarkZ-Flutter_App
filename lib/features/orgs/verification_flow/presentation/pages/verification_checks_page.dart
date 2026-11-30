@@ -14,6 +14,7 @@ import '../../../../auth/application/auth_notifier.dart';
 import '../../../data/verification_repository.dart';
 import 'human_batch_industry.dart';
 import 'product_verification_checks_catalog.dart';
+import 'choose_template_page.dart';
 
 class VerificationChecksPage extends ConsumerStatefulWidget {
   const VerificationChecksPage({super.key});
@@ -599,19 +600,26 @@ class _VerificationChecksPageState
                                           qp['supports_warranty'] = 'true';
                                         }
                                       }
+                                      if (_flow == 'product') {
+                                        // Template step before the upload.
+                                        ChooseTemplatePage.open(
+                                          context,
+                                          spaceType: _mode == 'warranty'
+                                              ? 'warranty'
+                                              : 'product',
+                                          nextPath:
+                                              AppRouter.productBulkUploadPath,
+                                          queryParameters: qp,
+                                          extra: _industry,
+                                        );
+                                        return;
+                                      }
                                       final Uri uri = Uri(
-                                        path: _flow == 'product'
-                                            ? AppRouter.productBulkUploadPath
-                                            : AppRouter
-                                                  .verificationPermissionsPath,
+                                        path: AppRouter
+                                            .verificationPermissionsPath,
                                         queryParameters: qp,
                                       );
-                                      context.push(
-                                        uri.toString(),
-                                        extra: _flow == 'product'
-                                            ? _industry
-                                            : null,
-                                      );
+                                      context.push(uri.toString());
                                     },
                                   ),
                                 ),

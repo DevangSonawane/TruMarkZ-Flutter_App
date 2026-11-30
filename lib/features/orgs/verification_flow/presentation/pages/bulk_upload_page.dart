@@ -35,6 +35,7 @@ import '../../../../../core/widgets/tmz_button.dart';
 import 'human_batch_industry.dart';
 import 'human_verification_checks_catalog.dart';
 import 'product_verification_checks_catalog.dart';
+import 'choose_template_page.dart';
 
 class BulkUploadPage extends ConsumerStatefulWidget {
   const BulkUploadPage({super.key});
@@ -135,6 +136,16 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
   SchemaConfig? get _schemaConfig =>
       SchemaConfigSelector.effectiveConfig(ref, 'human', _schemaLabel);
 
+  Future<void> _changeTemplate() async {
+    final SchemaTemplatePick? pick = await ChooseTemplatePage.pick(
+      context,
+      spaceType: 'human',
+      current: _schemaLabel,
+    );
+    if (pick == null || !mounted) return;
+    _onSchemaChanged(pick.label);
+  }
+
   void _onSchemaChanged(String? label) {
     setState(() {
       _schemaLabel = label;
@@ -213,6 +224,9 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
     _lastRouteSignature = signature;
 
     final Map<String, String> qp = uri.queryParameters;
+    // Chosen on the Choose Template step; absent = organization default.
+    final String routeSchema = (qp['schema'] ?? '').trim();
+    _schemaLabel = routeSchema.isEmpty ? null : routeSchema;
     final String nextIndustry = (qp['industry'] ?? _industry).trim();
     final String nextVisibility = (qp['access'] ?? _credentialVisibility)
         .trim()
@@ -3066,14 +3080,14 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
                                       ),
                                     ),
                                     SizedBox(height: s(16)),
-                                    // Used for the template columns and sent
+                                    // Chosen on the Choose Template step;
+                                    // used for the template columns and sent
                                     // as `schema_name` on batch creation.
-                                    SchemaConfigSelector(
+                                    SchemaTemplateSummary(
                                       spaceType: 'human',
-                                      value: _schemaLabel,
+                                      label: _schemaLabel,
                                       enabled: !_isUploading,
-                                      padding: EdgeInsets.zero,
-                                      onChanged: _onSchemaChanged,
+                                      onChange: _changeTemplate,
                                     ),
                                     SizedBox(height: s(26)),
                                     Row(

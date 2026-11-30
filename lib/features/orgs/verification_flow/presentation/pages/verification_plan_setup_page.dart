@@ -12,6 +12,7 @@ import '../../../../auth/application/auth_notifier.dart';
 import '../../../../auth/application/auth_state.dart';
 import '../../../data/verification_repository.dart';
 import 'human_batch_industry.dart';
+import 'choose_template_page.dart';
 
 enum _AccessType { publicSearchable, permissionBased }
 
@@ -120,9 +121,19 @@ class _VerificationPlanSetupPageState
               '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value)}',
         )
         .join('&');
-    final String target = _singleFlow
-        ? AppRouter.singleHumanUploadPath
-        : AppRouter.bulkUploadPath;
+    if (!_singleFlow) {
+      ChooseTemplatePage.open(
+        context,
+        spaceType: 'human',
+        nextPath: AppRouter.bulkUploadPath,
+        queryParameters: <String, String>{
+          for (final MapEntry<String, String> e in qp.entries)
+            if (e.value.trim().isNotEmpty) e.key: e.value,
+        },
+      );
+      return;
+    }
+    const String target = AppRouter.singleHumanUploadPath;
     context.push(qs.isEmpty ? target : '$target?$qs');
   }
 

@@ -7,6 +7,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../../../../../core/router/app_router.dart';
 import '../../../../../core/theme/app_colors.dart';
 import '../../../../../core/widgets/org_top_bar.dart';
+import 'choose_template_page.dart';
 
 enum ProductServiceType { verification, warranty }
 
@@ -65,10 +66,19 @@ class _ProductServiceTypeSelectorPageState
         'warranty_support': _warrantySupport.trim(),
       if (_supportsWarranty) 'supports_warranty': 'true',
     };
+    if (selected == ProductServiceType.warranty) {
+      // Template step before the warranty upload.
+      ChooseTemplatePage.open(
+        context,
+        spaceType: 'warranty',
+        nextPath: AppRouter.productBulkUploadPath,
+        queryParameters: queryParameters,
+        extra: _sector,
+      );
+      return;
+    }
     final Uri uri = Uri(
-      path: selected == ProductServiceType.verification
-          ? AppRouter.verificationChecksPath
-          : AppRouter.productBulkUploadPath,
+      path: AppRouter.verificationChecksPath,
       queryParameters: queryParameters,
     );
     context.push(uri.toString(), extra: _sector);

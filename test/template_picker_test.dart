@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:trumarkz/core/models/auth_models.dart';
 import 'package:trumarkz/core/models/schema_config_models.dart';
 import 'package:trumarkz/core/network/api_client.dart';
@@ -10,6 +11,7 @@ import 'package:trumarkz/core/services/token_storage.dart';
 import 'package:trumarkz/features/auth/application/auth_notifier.dart';
 import 'package:trumarkz/features/auth/application/auth_state.dart';
 import 'package:trumarkz/features/orgs/data/verification_repository.dart';
+import 'package:trumarkz/features/orgs/verification_flow/presentation/pages/choose_template_page.dart';
 import 'package:trumarkz/features/orgs/verification_flow/presentation/widgets/schema_config_selector.dart';
 
 Map<String, dynamic> _cfg(
@@ -213,5 +215,126 @@ void main() {
       find.text("Using your organization's default template."),
       findsOneWidget,
     );
+  });
+
+  group('ChooseTemplatePage', () {
+    Future<GoRouter> pumpPage(
+      WidgetTester tester,
+      _Repo repo,
+      String location,
+    ) async {
+      final GoRouter router = GoRouter(
+        initialLocation: '/home',
+        routes: <RouteBase>[
+          GoRoute(
+            path: '/home',
+            builder: (_, _) => const Scaffold(body: Text('home')),
+          ),
+          GoRoute(
+            path: '/choose-template',
+            builder: (_, _) => const ChooseTemplatePage(),
+          ),
+          GoRoute(
+            path: '/upload',
+            builder: (_, GoRouterState s) =>
+                Scaffold(body: Text('upload ${s.uri.query}')),
+          ),
+        ],
+      );
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.5;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: <Override>[
+            authNotifierProvider.overrideWith(_Auth.new),
+            verificationRepositoryProvider.overrideWithValue(repo),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      router.push(location);
+      await tester.pumpAndSettle();
+      return router;
+    }
+
+    ElevatedButton continueButton(WidgetTester tester) =>
+        tester.widget<ElevatedButton>(find.byType(ElevatedButton));
+
+    testWidgets('Continue forwards query params plus schema', (
+      WidgetTester tester,
+    ) async {
+      final _Repo repo = _Repo()
+        ..configs = <Map<String, dynamic>>[
+          _cfg('a', 'Main', isDefault: true),
+          _cfg('b', 'Driver ID'),
+        ];
+      await pumpPage(
+        tester,
+        repo,
+        '/choose-template?space=human&next=/upload&industry=IT',
+      );
+      expect(find.text('Choose Template'), findsOneWidget);
+      expect(find.text('SELECTED TEMPLATE'), findsOneWidget);
+      await tester.tap(find.text('Driver ID'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('upload industry=IT&schema=Driver+ID'), findsOneWidget);
+    });
+
+    testWidgets('no templates: the step is skipped', (
+      WidgetTester tester,
+    ) async {
+      final _Repo repo = _Repo();
+      await pumpPage(
+        tester,
+        repo,
+        '/choose-template?space=product&next=/upload&mode=verification',
+      );
+      expect(find.text('upload mode=verification'), findsOneWidget);
+    });
+
+    testWidgets('Continue disabled on error until default is chosen', (
+      WidgetTester tester,
+    ) async {
+      final _Repo repo = _Repo()..fail = true;
+      await pumpPage(tester, repo, '/choose-template?space=human&next=/upload');
+      expect(continueButton(tester).onPressed, isNull);
+      await tester.tap(find.text("Continue with your organization's default"));
+      await tester.pumpAndSettle();
+      expect(continueButton(tester).onPressed, isNotNull);
+    });
+
+    testWidgets('Continue disabled when the choice is no longer available', (
+      WidgetTester tester,
+    ) async {
+      final _Repo repo = _Repo()
+        ..configs = <Map<String, dynamic>>[_cfg('a', 'Kept')];
+      await pumpPage(
+        tester,
+        repo,
+        '/choose-template?space=human&next=/upload&schema=Gone',
+      );
+      expect(continueButton(tester).onPressed, isNull);
+    });
+
+    testWidgets('pick mode returns the choice', (WidgetTester tester) async {
+      final _Repo repo = _Repo()
+        ..configs = <Map<String, dynamic>>[_cfg('a', 'Kept')];
+      final GoRouter router = await pumpPage(tester, repo, '/home');
+      final BuildContext ctx = tester.element(find.text('home'));
+      final Future<SchemaTemplatePick?> result = ChooseTemplatePage.pick(
+        ctx,
+        spaceType: 'human',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kept'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use template'));
+      await tester.pumpAndSettle();
+      expect((await result)?.label, 'Kept');
+      expect(router.state.uri.path, '/home');
+    });
   });
 }

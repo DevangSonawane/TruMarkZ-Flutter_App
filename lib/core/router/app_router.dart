@@ -65,6 +65,7 @@ import '../../features/orgs/verification_flow/presentation/pages/product_batch_c
 import '../../features/orgs/verification_flow/presentation/pages/product_batch_setup_page.dart';
 import '../../features/orgs/verification_flow/presentation/pages/product_bulk_upload_page.dart';
 import '../../features/orgs/verification_flow/presentation/pages/product_sector_selector_page.dart';
+import '../../features/orgs/verification_flow/presentation/pages/choose_template_page.dart';
 import '../../features/orgs/verification_flow/presentation/pages/product_service_type_selector_page.dart';
 import '../../features/orgs/verification_flow/presentation/pages/single_human_upload_page.dart';
 import '../../features/orgs/verification_flow/presentation/pages/single_product_upload_page.dart';
@@ -146,6 +147,7 @@ class AppRouter {
   static const String credentialsApprovedPath = '/credentials-approved';
   static const String batchJobRunningPath = '/batch-job-running';
   static const String bulkUploadPath = '/bulk-upload';
+  static const String chooseTemplatePath = '/choose-template';
   static const String ocrDocumentsFlowPath = '/ocr-documents-flow';
   static const String batchCreatedSuccessPath = '/batch-created-success';
   static const String productSectorSelectorPath = '/product-sector-selector';
@@ -931,6 +933,12 @@ class AppRouter {
         name: 'batch_job_running',
         pageBuilder: (BuildContext context, GoRouterState state) =>
             _slideFadePage(state: state, child: const BatchJobRunningPage()),
+      ),
+      GoRoute(
+        path: chooseTemplatePath,
+        name: 'choose_template',
+        pageBuilder: (BuildContext context, GoRouterState state) =>
+            _slideFadePage(state: state, child: const ChooseTemplatePage()),
       ),
       GoRoute(
         path: bulkUploadPath,

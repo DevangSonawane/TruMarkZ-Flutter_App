@@ -12,6 +12,7 @@ import '../../../../../core/widgets/tmz_input.dart';
 import '../../../../../core/widgets/org_top_bar.dart';
 import '../../../../auth/application/auth_notifier.dart';
 import '../../../../auth/application/auth_state.dart';
+import 'choose_template_page.dart';
 
 enum _BlockchainVisibility { publicRegistry, privateRegistry }
 
@@ -121,11 +122,13 @@ class _ProductBatchSetupPageState extends ConsumerState<ProductBatchSetupPage> {
         'desc': _descriptionController.text.trim(),
     };
 
-    final Uri uri = Uri(
-      path: AppRouter.productBulkUploadPath,
+    ChooseTemplatePage.open(
+      context,
+      spaceType: _mode == 'warranty' ? 'warranty' : 'product',
+      nextPath: AppRouter.productBulkUploadPath,
       queryParameters: qp,
+      extra: _sector,
     );
-    context.push(uri.toString(), extra: _sector);
   }
 
   @override

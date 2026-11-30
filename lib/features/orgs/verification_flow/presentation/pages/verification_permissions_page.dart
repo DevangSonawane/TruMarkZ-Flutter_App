@@ -10,6 +10,7 @@ import '../../../../../core/theme/app_colors.dart';
 import '../../../../../core/widgets/org_top_bar.dart';
 import '../../../../auth/application/auth_notifier.dart';
 import '../../../../auth/application/auth_state.dart';
+import 'choose_template_page.dart';
 
 class VerificationPermissionsPage extends ConsumerStatefulWidget {
   const VerificationPermissionsPage({super.key});
@@ -288,13 +289,21 @@ class _VerificationPermissionsPageState
                                     }
                                   }
 
-                                  final Uri uri = Uri(
-                                    path: isProductFlow
+                                  // Template step before the upload.
+                                  ChooseTemplatePage.open(
+                                    context,
+                                    spaceType: !isProductFlow
+                                        ? 'human'
+                                        : (qp['mode'] ?? '').trim() ==
+                                              'warranty'
+                                        ? 'warranty'
+                                        : 'product',
+                                    nextPath: isProductFlow
                                         ? AppRouter.productBulkUploadPath
                                         : AppRouter.bulkUploadPath,
                                     queryParameters: nextQp,
+                                    extra: industry,
                                   );
-                                  context.push(uri.toString(), extra: industry);
                                 },
                               ),
                             ),

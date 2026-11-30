@@ -11,6 +11,34 @@ import '../../../../auth/application/auth_notifier.dart';
 import '../../../../auth/application/auth_state.dart';
 import '../../../data/verification_repository.dart';
 
+/// What the picker currently shows, so a page can enable its Continue.
+enum SchemaPickerStatus {
+  loading,
+
+  /// The organization has no templates for this space type.
+  empty,
+
+  /// A valid choice (or the default / Standard) is selected.
+  ready,
+
+  /// The chosen template is no longer in the list.
+  unavailable,
+
+  /// The list failed and the user hasn't chosen to continue with the default.
+  error,
+
+  /// The list failed; the user chose the organization's default.
+  usingDefault,
+}
+
+/// Result of the Choose Template page in pick mode. [label] null = the
+/// organization's default / Standard template (no `schema_name`).
+class SchemaTemplatePick {
+  const SchemaTemplatePick(this.label);
+
+  final String? label;
+}
+
 const String _kUnavailableMessage =
     'The template you chose is no longer available. Please choose another.';
 
@@ -36,10 +64,19 @@ class SchemaConfigSelector extends ConsumerStatefulWidget {
     required this.onChanged,
     this.enabled = true,
     this.padding = const EdgeInsets.only(bottom: 16),
+    this.grid = false,
+    this.onStatusChanged,
   });
 
   /// `human`, `product` or `warranty`.
   final String spaceType;
+
+  /// Full-page layout: two-column grid with a "Selected template" panel,
+  /// instead of a horizontal row.
+  final bool grid;
+
+  /// Reports [SchemaPickerStatus] changes (after the frame).
+  final ValueChanged<SchemaPickerStatus>? onStatusChanged;
 
   /// The chosen template's `label` (sent as `schema_name`), or null.
   final String? value;
@@ -167,6 +204,16 @@ class _SchemaConfigSelectorState extends ConsumerState<SchemaConfigSelector> {
   /// The list failed and the user chose to continue with the default.
   bool _continueWithDefault = false;
 
+  SchemaPickerStatus? _reported;
+
+  void _report(SchemaPickerStatus status) {
+    if (_reported == status || widget.onStatusChanged == null) return;
+    _reported = status;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onStatusChanged!(status);
+    });
+  }
+
   void _pick(SchemaConfig? config) {
     _chosenId = config?.id;
     _chosenLabel = config?.label;
@@ -209,9 +256,19 @@ class _SchemaConfigSelectorState extends ConsumerState<SchemaConfigSelector> {
       schemaConfigsProvider(key),
     );
 
+    if (configs.isLoading) {
+      _report(SchemaPickerStatus.loading);
+    } else if (configs.hasError) {
+      _report(
+        _continueWithDefault
+            ? SchemaPickerStatus.usingDefault
+            : SchemaPickerStatus.error,
+      );
+    }
+
     final Widget? body = configs.when<Widget?>(
       skipLoadingOnRefresh: false,
-      loading: () => const _SkeletonRow(),
+      loading: () => _SkeletonRow(grid: widget.grid),
       error: (Object _, StackTrace _) => _continueWithDefault
           ? _InfoLine(
               text: "Using your organization's default template.",
@@ -231,8 +288,16 @@ class _SchemaConfigSelectorState extends ConsumerState<SchemaConfigSelector> {
       data: (List<SchemaConfig> items) {
         final List<SchemaConfig> templates =
             SchemaConfigSelector.visibleTemplates(items, widget.spaceType);
-        if (templates.isEmpty) return null;
+        if (templates.isEmpty) {
+          _report(SchemaPickerStatus.empty);
+          return null;
+        }
         final bool unavailable = _reconcile(templates);
+        _report(
+          unavailable
+              ? SchemaPickerStatus.unavailable
+              : SchemaPickerStatus.ready,
+        );
         final SchemaConfig? defaultConfig = templates
             .where((SchemaConfig c) => c.isDefault)
             .firstOrNull;
@@ -264,6 +329,32 @@ class _SchemaConfigSelectorState extends ConsumerState<SchemaConfigSelector> {
             ),
         ];
 
+        final Widget status = unavailable
+            ? const _Warning(text: _kUnavailableMessage)
+            : _SelectedPanel(
+                config: standardSelected ? null : selected,
+                grid: widget.grid,
+              );
+
+        if (widget.grid) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              status,
+              const SizedBox(height: 16),
+              GridView.count(
+                crossAxisCount: 2,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                childAspectRatio: _TemplateCard.width / _TemplateCard.height,
+                children: cards,
+              ),
+            ],
+          );
+        }
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
@@ -277,24 +368,14 @@ class _SchemaConfigSelectorState extends ConsumerState<SchemaConfigSelector> {
               ),
             ),
             const SizedBox(height: 8),
-            if (unavailable)
-              _Warning(text: _kUnavailableMessage)
-            else
-              Text(
-                'Selected: ${selected?.label ?? 'Standard template'}'
-                '${selected?.isDefault == true ? ' (default)' : ''}',
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.textSecondary,
-                ),
-              ),
+            status,
           ],
         );
       },
     );
 
     if (body == null) return const SizedBox.shrink();
+    if (widget.grid) return Padding(padding: widget.padding, child: body);
     return Padding(
       padding: widget.padding,
       child: Column(
@@ -615,10 +696,32 @@ class _TemplatePreviewDialog extends StatelessWidget {
 }
 
 class _SkeletonRow extends StatelessWidget {
-  const _SkeletonRow();
+  const _SkeletonRow({this.grid = false});
+
+  final bool grid;
 
   @override
   Widget build(BuildContext context) {
+    if (grid) {
+      return GridView.count(
+        crossAxisCount: 2,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        childAspectRatio: _TemplateCard.width / _TemplateCard.height,
+        children: <Widget>[
+          for (int i = 0; i < 4; i++)
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: AppColors.offWhite,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+            ),
+        ],
+      );
+    }
     return SizedBox(
       height: _TemplateCard.height,
       child: Row(
@@ -741,6 +844,200 @@ class _Warning extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// "Selected template" panel: thumbnail plus name.
+class _SelectedPanel extends StatelessWidget {
+  const _SelectedPanel({required this.config, required this.grid});
+
+  /// null = the built-in Standard template.
+  final SchemaConfig? config;
+  final bool grid;
+
+  @override
+  Widget build(BuildContext context) {
+    final SchemaConfig? c = config;
+    final String name = c?.label ?? 'Standard template';
+    if (!grid) {
+      return Text(
+        'Selected: $name${c?.isDefault == true ? ' (default)' : ''}',
+        style: GoogleFonts.inter(
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          color: AppColors.textSecondary,
+        ),
+      );
+    }
+    return _TemplateSummaryBox(
+      config: c,
+      caption: 'SELECTED TEMPLATE',
+      title: name,
+      subtitle: c == null
+          ? 'The built-in certificate layout'
+          : c.isDefault
+          ? "Your organization's default"
+          : null,
+    );
+  }
+}
+
+class _TemplateSummaryBox extends StatelessWidget {
+  const _TemplateSummaryBox({
+    required this.config,
+    required this.caption,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+  });
+
+  final SchemaConfig? config;
+  final String caption;
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final SchemaConfig? c = config;
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFDBEAFE)),
+      ),
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 64,
+            height: 48,
+            decoration: BoxDecoration(
+              color: AppColors.offWhite,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: c != null && c.hasImage
+                ? SchemaTemplateImage(config: c)
+                : const _ImagePlaceholder(),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  caption,
+                  style: GoogleFonts.inter(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1.1,
+                    color: AppColors.textTertiary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                if (subtitle != null)
+                  Text(
+                    subtitle!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 11,
+                      color: AppColors.textTertiary,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          ?trailing,
+        ],
+      ),
+    );
+  }
+}
+
+/// Read-only summary of the template chosen on the Choose Template page,
+/// shown on the upload pages with a "Change" action. Renders nothing for
+/// organizations without templates.
+class SchemaTemplateSummary extends ConsumerWidget {
+  const SchemaTemplateSummary({
+    super.key,
+    required this.spaceType,
+    required this.label,
+    required this.onChange,
+    this.enabled = true,
+    this.padding = EdgeInsets.zero,
+  });
+
+  final String spaceType;
+  final String? label;
+  final VoidCallback onChange;
+  final bool enabled;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AsyncValue<List<SchemaConfig>> configs = ref.watch(
+      schemaConfigsProvider(
+        SchemaConfigSelector.providerKey(ref, spaceType, watch: true),
+      ),
+    );
+    final List<SchemaConfig>? items = configs.valueOrNull;
+    final List<SchemaConfig> templates = items == null
+        ? const <SchemaConfig>[]
+        : SchemaConfigSelector.visibleTemplates(items, spaceType);
+    // Loaded and empty: legacy flow, nothing to show.
+    if (items != null && templates.isEmpty && label == null) {
+      return const SizedBox.shrink();
+    }
+    final SchemaConfig? defaultConfig = templates
+        .where((SchemaConfig c) => c.isDefault)
+        .firstOrNull;
+    final SchemaConfig? chosen = label == null
+        ? defaultConfig
+        : templates.where((SchemaConfig c) => c.label == label).firstOrNull;
+    final bool unavailable = items != null && label != null && chosen == null;
+    final String title =
+        label ??
+        (defaultConfig?.label ??
+            (items == null ? "Organization's default" : 'Standard template'));
+
+    return Padding(
+      padding: padding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          _TemplateSummaryBox(
+            config: chosen,
+            caption: 'CERTIFICATE TEMPLATE',
+            title: title,
+            subtitle: label == null
+                ? (defaultConfig != null
+                      ? "Your organization's default"
+                      : 'The built-in certificate layout')
+                : null,
+            trailing: TextButton(
+              onPressed: enabled ? onChange : null,
+              child: const Text('Change'),
+            ),
+          ),
+          if (unavailable) ...<Widget>[
+            const SizedBox(height: 6),
+            const _Warning(text: _kUnavailableMessage),
+          ],
+        ],
+      ),
     );
   }
 }
