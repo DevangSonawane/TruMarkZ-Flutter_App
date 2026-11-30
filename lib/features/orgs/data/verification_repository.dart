@@ -111,55 +111,30 @@ final industryTypesProvider =
       return ref.read(verificationRepositoryProvider).getIndustryTypes();
     });
 
+/// Industry options for the Profile / onboarding picker, by the
+/// organization's service type (industry profile alignment, 2026-11-30):
+/// * `human`   → `entity_type=human` (Technology is stored as IT).
+/// * `product` → `entity_type=organization`, no alias.
+/// Any other value returns nothing: the service type must be chosen first.
 final industryTypeNamesForCategoryProvider = FutureProvider.family
-    .autoDispose<List<String>, String>((ref, category) async {
-      final VerificationRepository repo = ref.read(
-        verificationRepositoryProvider,
-      );
-      final String normalizedCategory = category.trim().toLowerCase();
-      if (normalizedCategory == 'human') {
-        // Profile / onboarding industry is validated against the Human list
-        // (industry profile alignment). Never fall back to the legacy
-        // `entity_type=organization` list here.
-        final List<VerificationIndustryType> humanList = await repo
-            .getIndustryTypes(entityType: 'human');
-        final Map<String, String> humanNames = <String, String>{};
-        for (final VerificationIndustryType item in humanList) {
-          final String name = item.name.trim();
-          if (name.isEmpty) continue;
-          humanNames.putIfAbsent(name.toLowerCase(), () => name);
-        }
-        return humanNames.values.toList();
+    .autoDispose<List<String>, String>((ref, serviceType) async {
+      final String normalized = serviceType.trim().toLowerCase();
+      final String entityType = switch (normalized) {
+        'human' => 'human',
+        'product' => 'organization',
+        _ => '',
+      };
+      if (entityType.isEmpty) return const <String>[];
+      final List<VerificationIndustryType> items = await ref
+          .read(verificationRepositoryProvider)
+          .getIndustryTypes(entityType: entityType);
+      final Map<String, String> names = <String, String>{};
+      for (final VerificationIndustryType item in items) {
+        final String name = item.name.trim();
+        if (name.isEmpty) continue;
+        names.putIfAbsent(name.toLowerCase(), () => name);
       }
-      final List<VerificationTypeDefinition> verificationTypes = await repo
-          .getVerificationTypes(category: normalizedCategory);
-      final List<VerificationIndustryType> catalogue = await repo
-          .getIndustryTypes();
-      final Map<String, String> namesByKey = <String, String>{};
-      void addName(String rawName) {
-        final String name = rawName.trim();
-        if (name.isEmpty) return;
-        namesByKey.putIfAbsent(name.toLowerCase(), () => name);
-      }
-
-      if (normalizedCategory == 'product') {
-        for (final VerificationIndustryType item in catalogue) {
-          addName(item.name);
-        }
-      }
-      for (final VerificationTypeDefinition type in verificationTypes) {
-        for (final String rawIndustry in type.industryTypes) {
-          addName(rawIndustry);
-        }
-      }
-      if (namesByKey.isNotEmpty) {
-        return namesByKey.values.toList();
-      }
-
-      return catalogue
-          .map((VerificationIndustryType item) => item.name.trim())
-          .where((String value) => value.isNotEmpty)
-          .toList();
+      return names.values.toList();
     });
 
 class ProductBulkUploadDocumentInput {
@@ -448,9 +423,9 @@ class VerificationRepository {
     return const <VerificationCategory>[];
   }
 
-  /// `GET /verification/industry-types`. Pass `entityType: 'human'` for the
-  /// list that Profile/onboarding industry and Human batches are validated
-  /// against. `entity_type=organization` is legacy — don't use it for pickers.
+  /// `GET /verification/industry-types`. Profile / onboarding pickers use
+  /// `human` for Human organizations and `organization` for Product ones;
+  /// Product / Warranty batches use the default (Product) list.
   Future<List<VerificationIndustryType>> getIndustryTypes({
     String? entityType,
   }) async {

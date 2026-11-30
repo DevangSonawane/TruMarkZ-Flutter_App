@@ -873,7 +873,8 @@ class _VerificationPrefsSheetState
     extends ConsumerState<_VerificationPrefsSheet> {
   static const List<String> _serviceOptions = <String>['human', 'product'];
 
-  late String _serviceType;
+  /// `null` until a service type is chosen: the industry list depends on it.
+  String? _serviceType;
   Set<String> _selectedIndustries = <String>{};
   bool _isSaving = false;
   String? _errorText;
@@ -884,7 +885,7 @@ class _VerificationPrefsSheetState
     final String current = (widget.profile?.serviceType ?? '')
         .trim()
         .toLowerCase();
-    _serviceType = current == 'product' ? 'product' : 'human';
+    _serviceType = _serviceOptions.contains(current) ? current : null;
     // An unsupported saved industry (e.g. "Education",
     // "Logistics & Transportation") isn't in the Human list, so start with
     // nothing picked and make the user choose a valid one.
@@ -898,6 +899,12 @@ class _VerificationPrefsSheetState
 
   Future<void> _save() async {
     if (_isSaving) return;
+    if (_serviceType == null) {
+      setState(() {
+        _errorText = 'Please select your service type (Human or Product).';
+      });
+      return;
+    }
     if (_selectedIndustries.isEmpty) {
       setState(() {
         _errorText = 'Please pick at least one industry type.';
@@ -946,9 +953,10 @@ class _VerificationPrefsSheetState
   @override
   Widget build(BuildContext context) {
     final double bottomInset = MediaQuery.viewPaddingOf(context).bottom;
-    final AsyncValue<List<String>> industriesAsync = ref.watch(
-      industryTypeNamesForCategoryProvider(_serviceType),
-    );
+    final String? serviceType = _serviceType;
+    final AsyncValue<List<String>> industriesAsync = serviceType == null
+        ? const AsyncData<List<String>>(<String>[])
+        : ref.watch(industryTypeNamesForCategoryProvider(serviceType));
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -978,6 +986,7 @@ class _VerificationPrefsSheetState
                           setState(() {
                             _serviceType = option;
                             _selectedIndustries = <String>{};
+                            _errorText = null;
                           });
                         },
                 ),
@@ -992,7 +1001,8 @@ class _VerificationPrefsSheetState
               ),
             ),
             if (widget.profile?.isIndustryUnsupported == true ||
-                widget.profile?.isIndustryUnset == true) ...<Widget>[
+                widget.profile?.isIndustryUnset == true ||
+                widget.profile?.isServiceTypeUnset == true) ...<Widget>[
               const SizedBox(height: 4),
               Text(
                 [
@@ -1010,36 +1020,44 @@ class _VerificationPrefsSheetState
               ),
             ],
             const SizedBox(height: 8),
-            industriesAsync.when(
-              loading: () => const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-              error: (Object error, StackTrace stackTrace) => Text(
-                'Could not load industries. Please try again.',
+            if (serviceType == null)
+              Text(
+                'Select your service type first to see the industries.',
                 style: AppTypography.body2.copyWith(
                   color: AppColors.textSecondary,
                 ),
+              )
+            else
+              industriesAsync.when(
+                loading: () => const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+                error: (Object error, StackTrace stackTrace) => Text(
+                  'Could not load industries. Please try again.',
+                  style: AppTypography.body2.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                data: (List<String> options) => Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    for (final String option in options)
+                      ChoiceChip(
+                        label: Text(option),
+                        selected: _selectedIndustries.contains(option),
+                        onSelected: _isSaving
+                            ? null
+                            : (bool selected) {
+                                setState(() {
+                                  _selectedIndustries = <String>{option};
+                                });
+                              },
+                      ),
+                  ],
+                ),
               ),
-              data: (List<String> options) => Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: <Widget>[
-                  for (final String option in options)
-                    ChoiceChip(
-                      label: Text(option),
-                      selected: _selectedIndustries.contains(option),
-                      onSelected: _isSaving
-                          ? null
-                          : (bool selected) {
-                              setState(() {
-                                _selectedIndustries = <String>{option};
-                              });
-                            },
-                    ),
-                ],
-              ),
-            ),
             if (_errorText != null) ...<Widget>[
               const SizedBox(height: 8),
               Text(
@@ -2174,11 +2192,18 @@ class _OrganisationDetailsCard extends StatelessWidget {
         .trim()
         .toLowerCase();
     final String batchIndustry = (profile?.batchIndustryType ?? '').trim();
+    // `not_applicable` (Product org) needs nothing; `service_type_unset`
+    // blocks every new batch until Human or Product is chosen.
     final bool needsIndustryUpdate =
-        industryStatus == 'unsupported' || industryStatus == 'unset';
+        industryStatus == 'unsupported' ||
+        industryStatus == 'unset' ||
+        industryStatus == 'service_type_unset';
     final String industryNotice =
         (profile?.industryTypeMessage ?? '').trim().isNotEmpty
         ? profile!.industryTypeMessage!.trim()
+        : industryStatus == 'service_type_unset'
+        ? 'Select your service type (Human or Product) in Profile before '
+              'creating a batch.'
         : industryStatus == 'unset'
         ? 'Set your industry in Profile before creating a Human batch.'
         : 'Your saved industry is no longer available. '

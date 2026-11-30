@@ -187,20 +187,31 @@ class _VerificationPlanSetupPageState
   @override
   Widget build(BuildContext context) {
     final AsyncValue<AuthState> authAsync = ref.watch(authNotifierProvider);
-    final String selectedIndustry = resolveHumanBatchIndustry(
-      authAsync.valueOrNull?.userProfile,
-    ).industry;
-    final String verificationFilter = selectedIndustry.isNotEmpty
-        ? 'human::$selectedIndustry'
-        : 'human';
-    final AsyncValue<List<VerificationTypeDefinition>> humanTypesAsync = ref
-        .watch(verificationTypesProvider(verificationFilter));
+    final HumanBatchIndustryResolution industryResolution =
+        resolveHumanBatchIndustry(authAsync.valueOrNull?.userProfile);
+    // Checks load only for the Profile's `batch_industry_type`; never an
+    // unfiltered list or a picker.
+    final AsyncValue<List<VerificationTypeDefinition>> humanTypesAsync =
+        industryResolution.isReady
+        ? ref.watch(
+            verificationTypesProvider('human::${industryResolution.industry}'),
+          )
+        : const AsyncData<List<VerificationTypeDefinition>>(
+            <VerificationTypeDefinition>[],
+          );
     final List<_VerificationCheck> apiChecks = _checksFromApi(
       humanTypesAsync.valueOrNull ?? const <VerificationTypeDefinition>[],
     );
     final bool movingForward = _stepIndex >= _lastStepIndex;
 
     final Widget content = switch (_stepIndex) {
+      0 when industryResolution.isBlocked => HumanBatchIndustryNotice(
+        resolution: industryResolution,
+        onRetry: () => ref
+            .read(authNotifierProvider.notifier)
+            .refreshCurrentUser()
+            .catchError((Object _) {}),
+      ),
       0 =>
         humanTypesAsync.isLoading && apiChecks.isEmpty
             ? const Center(child: CircularProgressIndicator())

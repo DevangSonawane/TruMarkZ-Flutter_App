@@ -1334,7 +1334,7 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
               final String? batchIndustry = humanBatchIndustryOrWarn(
                 context: context,
                 ref: ref,
-                fallback: _industry,
+                draftIndustry: _industry,
               );
               if (batchIndustry == null) return;
               setDialogState(() {
@@ -2095,7 +2095,7 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
     final String? batchIndustry = humanBatchIndustryOrWarn(
       context: context,
       ref: ref,
-      fallback: _industry,
+      draftIndustry: _industry,
     );
     if (batchIndustry == null) return;
 
@@ -2438,7 +2438,7 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
     final String? batchIndustry = humanBatchIndustryOrWarn(
       context: context,
       ref: ref,
-      fallback: _industry,
+      draftIndustry: _industry,
     );
     if (batchIndustry == null) return;
 

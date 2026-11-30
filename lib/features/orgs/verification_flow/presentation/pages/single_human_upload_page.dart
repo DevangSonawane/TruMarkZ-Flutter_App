@@ -119,7 +119,7 @@ class _SingleHumanUploadPageState extends ConsumerState<SingleHumanUploadPage> {
     final String? industry = humanBatchIndustryOrWarn(
       context: context,
       ref: ref,
-      fallback: _industry,
+      draftIndustry: _industry,
     );
     if (industry == null) return;
 

@@ -160,6 +160,7 @@ class OrgOnboardingRequest {
     this.addressLine2,
     this.addressLine3,
     this.industryType,
+    this.serviceType,
     this.useCases,
   });
 
@@ -169,6 +170,10 @@ class OrgOnboardingRequest {
   final String? addressLine2;
   final String? addressLine3;
   final String? industryType;
+
+  /// `human` | `product`. Sent with [industryType] so the backend checks the
+  /// industry against the new service type's list. `null` keeps the saved one.
+  final String? serviceType;
   final Map<String, dynamic>? useCases;
 
   Map<String, dynamic> toJson() {
@@ -189,6 +194,7 @@ class OrgOnboardingRequest {
     putIfNonEmpty('address_line2', normalize(addressLine2));
     putIfNonEmpty('address_line3', normalize(addressLine3));
     putIfNonEmpty('industry_type', normalize(industryType));
+    putIfNonEmpty('service_type', normalize(serviceType).toLowerCase());
     if (useCases != null && useCases!.isNotEmpty) {
       json['use_cases'] = useCases;
     }
@@ -374,7 +380,9 @@ class UserProfile {
   final String? batchIndustryType;
 
   /// How the saved industry relates to the Human list
-  /// (`supported` / `mapped` / `unsupported` / `unset`), or `null` = unknown.
+  /// (`supported` / `mapped` / `unsupported` / `unset` for Human orgs,
+  /// `not_applicable` for Product orgs, `service_type_unset` when no service
+  /// type is saved), or `null` = unknown.
   final String? industryTypeStatus;
 
   /// Text to show when the user must update their Profile industry.
@@ -389,8 +397,18 @@ class UserProfile {
   /// No industry saved yet.
   bool get isIndustryUnset => _normalizedIndustryStatus == 'unset';
 
-  /// The backend sent none of the alignment fields — treat as unknown and
-  /// never block on it.
+  /// No service type saved: the org must pick Human or Product in Profile
+  /// before choosing an industry or creating a batch.
+  bool get isServiceTypeUnset =>
+      _normalizedIndustryStatus == 'service_type_unset';
+
+  /// Product organization: the Profile industry plays no part in batches.
+  bool get isIndustryNotApplicable =>
+      _normalizedIndustryStatus == 'not_applicable';
+
+  /// The backend sent none of the alignment fields. For a Human org this
+  /// means it couldn't read the industry list: a retryable error, not a
+  /// reason to send the user to Profile.
   bool get isIndustryAlignmentUnknown =>
       batchIndustryType == null &&
       industryTypeStatus == null &&

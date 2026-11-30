@@ -10,6 +10,7 @@ import '../../../../../core/theme/app_colors.dart';
 import '../../../../../core/widgets/org_top_bar.dart';
 import '../../../../auth/application/auth_notifier.dart';
 import '../../../../auth/application/auth_state.dart';
+import 'human_batch_industry.dart';
 import 'product_batch_navigation.dart';
 
 enum _BatchType { human, product }
@@ -47,14 +48,45 @@ class _BatchTypeSelectionPageState
     );
   }
 
+  void _showServiceTypeRequiredSnack(BuildContext context) {
+    final String backendMessage =
+        (ref
+                    .read(authNotifierProvider)
+                    .valueOrNull
+                    ?.userProfile
+                    ?.industryTypeMessage ??
+                '')
+            .trim();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          backendMessage.isNotEmpty ? backendMessage : kServiceTypeUnsetMessage,
+        ),
+        duration: const Duration(seconds: 6),
+        action: SnackBarAction(
+          label: 'Open Profile',
+          onPressed: () => context.push(AppRouter.settingsPath),
+        ),
+      ),
+    );
+  }
+
   void _continue(
     BuildContext context,
     _BatchType? selected, {
     required bool gstVerified,
+    required bool serviceTypeUnset,
   }) {
     if (selected == null) return;
     if (!gstVerified) {
       _showGstRequiredSnack(context);
+      return;
+    }
+    // No service type saved: the backend still allows batches, but the app
+    // blocks them until Human or Product is chosen in Profile
+    // (industry profile alignment, service_type_unset).
+    if (serviceTypeUnset) {
+      _showServiceTypeRequiredSnack(context);
       return;
     }
 
@@ -249,6 +281,7 @@ class _BatchTypeSelectionPageState
                                   context,
                                   effectiveSelection,
                                   gstVerified: gstVerified,
+                                  serviceTypeUnset: !isLocked,
                                 ),
                               ),
                             ),

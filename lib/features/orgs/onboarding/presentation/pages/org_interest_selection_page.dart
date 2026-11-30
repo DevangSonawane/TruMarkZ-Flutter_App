@@ -42,12 +42,15 @@ class _OrgInterestSelectionPageState
     if (profileServiceType == 'product') {
       _serviceType = 'Product';
     }
-    _selectedIndustries =
-        profile?.industryTypes
-            .map((String value) => value.trim())
-            .where((String value) => value.isNotEmpty)
-            .toSet() ??
-        <String>{};
+    // A saved industry that isn't in this service type's list (e.g. an old
+    // "Education" for a Human org) starts unselected.
+    _selectedIndustries = profile?.isIndustryUnsupported == true
+        ? <String>{}
+        : profile?.industryTypes
+                  .map((String value) => value.trim())
+                  .where((String value) => value.isNotEmpty)
+                  .toSet() ??
+              <String>{};
   }
 
   void _setServiceType(String selected) {
@@ -70,26 +73,33 @@ class _OrgInterestSelectionPageState
     if (_isSaving) return;
     setState(() => _isSaving = true);
     try {
-      // Service type first: PATCH /auth/me always works, so the choice
-      // sticks even when the one-time onboarding call below is rejected
-      // with "already completed".
-      await ref
-          .read(authNotifierProvider.notifier)
-          .updateServiceType(_serviceType.toLowerCase());
+      final String serviceType = _serviceType.toLowerCase();
       final String industryType = _selectedIndustries.join(', ').trim();
-      if (industryType.isNotEmpty) {
+      if (industryType.isEmpty) {
+        await ref
+            .read(authNotifierProvider.notifier)
+            .updateServiceType(serviceType);
+      } else {
+        // Service type and industry go in the same request, so the backend
+        // checks the industry against the new service type's list.
         try {
           await ref
               .read(authRepositoryProvider)
               .completeOrgOnboarding(
-                OrgOnboardingRequest(industryType: industryType),
+                OrgOnboardingRequest(
+                  industryType: industryType,
+                  serviceType: serviceType,
+                ),
               );
         } on ApiException catch (e) {
           if (!e.message.toLowerCase().contains('already completed')) rethrow;
-          // Onboarding locked: industry goes through PATCH /auth/me instead.
+          // Onboarding locked: both go through PATCH /auth/me instead.
           await ref
               .read(authNotifierProvider.notifier)
-              .updateOrganizationProfile(industryType: industryType);
+              .updateOrganizationProfile(
+                serviceType: serviceType,
+                industryType: industryType,
+              );
         }
         // Pick up batch_industry_type / industry_type_status right away so
         // the first Human batch uses the new industry.

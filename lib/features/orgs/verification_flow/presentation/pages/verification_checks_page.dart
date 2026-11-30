@@ -39,6 +39,11 @@ class _VerificationChecksPageState
 
   final Set<String> _selected = <String>{};
 
+  /// Human flow: `GET /auth/me` runs on entry so the checks always use the
+  /// latest Profile industry (never a profile cached before a save).
+  bool _refreshingProfile = false;
+  bool _didRefreshProfile = false;
+
   static const List<_CheckItem> _warrantyItems = <_CheckItem>[
     _CheckItem(
       id: 'warranty_registration',
@@ -131,22 +136,36 @@ class _VerificationChecksPageState
       );
     }
     final String fromRoute = (qp['industry'] ?? '').trim();
-    final UserProfile? profile = ref
-        .read(authNotifierProvider)
-        .value
-        ?.userProfile;
-    // Human flows use the backend-resolved batch industry (Technology → IT);
-    // product flows keep the saved profile industry.
-    final String fromProfile = nextFlow == 'product'
-        ? (profile?.industry ?? '').trim()
-        : resolveHumanBatchIndustry(profile).industry;
-
-    final String next = fromRoute.isNotEmpty
-        ? fromRoute
-        : _normalizeIndustry(fromProfile);
-
-    if (next != _industry) {
-      setState(() => _industry = next);
+    if (nextFlow == 'product') {
+      // Product / Warranty: unchanged, keeps the route or saved industry.
+      final UserProfile? profile = ref
+          .read(authNotifierProvider)
+          .value
+          ?.userProfile;
+      final String next = fromRoute.isNotEmpty
+          ? fromRoute
+          : _normalizeIndustry((profile?.industry ?? '').trim());
+      if (next != _industry) {
+        setState(() => _industry = next);
+      }
+    } else {
+      // Human: the industry always comes from the Profile's
+      // `batch_industry_type` (resolved in build). There is no picker, and
+      // checks preselected under another industry are dropped.
+      if (fromRoute.isNotEmpty) {
+        final String batchIndustry =
+            (ref
+                        .read(authNotifierProvider)
+                        .value
+                        ?.userProfile
+                        ?.batchIndustryType ??
+                    '')
+                .trim();
+        if (!isSameHumanBatchIndustry(fromRoute, batchIndustry)) {
+          nextChecks.clear();
+        }
+      }
+      _refreshProfileOnce();
     }
     final bool needsFlowRefresh =
         nextFlow != _flow ||
@@ -169,6 +188,32 @@ class _VerificationChecksPageState
           ..clear()
           ..addAll(nextChecks);
       });
+    }
+  }
+
+  void _refreshProfileOnce() {
+    if (_didRefreshProfile) return;
+    _didRefreshProfile = true;
+    _refreshingProfile = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        await ref.read(authNotifierProvider.notifier).refreshCurrentUser();
+      } catch (_) {
+        // Keep whatever profile we have; the resolver decides what to show.
+      } finally {
+        if (mounted) setState(() => _refreshingProfile = false);
+      }
+    });
+  }
+
+  Future<void> _retryProfile() async {
+    setState(() => _refreshingProfile = true);
+    try {
+      await ref.read(authNotifierProvider.notifier).refreshCurrentUser();
+    } catch (_) {
+      // Resolver shows the retryable error again.
+    } finally {
+      if (mounted) setState(() => _refreshingProfile = false);
     }
   }
 
@@ -278,8 +323,24 @@ class _VerificationChecksPageState
   @override
   Widget build(BuildContext context) {
     final bool isProductFlow = _flow == 'product';
+    HumanBatchIndustryResolution? humanResolution;
+    if (!isProductFlow) {
+      humanResolution = resolveHumanBatchIndustry(
+        ref.watch(authNotifierProvider).valueOrNull?.userProfile,
+      );
+      _industry = humanResolution.isReady ? humanResolution.industry : '';
+    }
+    final bool humanWaiting = !isProductFlow && _refreshingProfile;
+    final bool humanBlocked =
+        !isProductFlow && !humanWaiting && humanResolution!.isBlocked;
     final AsyncValue<List<VerificationTypeDefinition>> verificationTypesAsync =
         _mode == 'warranty'
+        ? const AsyncData<List<VerificationTypeDefinition>>(
+            <VerificationTypeDefinition>[],
+          )
+        : humanWaiting
+        ? const AsyncLoading<List<VerificationTypeDefinition>>()
+        : humanBlocked
         ? const AsyncData<List<VerificationTypeDefinition>>(
             <VerificationTypeDefinition>[],
           )
@@ -428,9 +489,14 @@ class _VerificationChecksPageState
                                       ),
                                       SizedBox(height: s(24)),
                                       Expanded(
-                                        child:
-                                            verificationTypesAsync.isLoading &&
-                                                apiItems.isEmpty
+                                        child: humanBlocked
+                                            ? HumanBatchIndustryNotice(
+                                                resolution: humanResolution!,
+                                                onRetry: _retryProfile,
+                                              )
+                                            : verificationTypesAsync
+                                                      .isLoading &&
+                                                  apiItems.isEmpty
                                             ? const Center(
                                                 child:
                                                     CircularProgressIndicator(),
@@ -486,65 +552,69 @@ class _VerificationChecksPageState
                                   ),
                                 ),
                               ),
-                              _BottomNav(
-                                scale: scale,
-                                child: _BottomContinue(
+                              if (!humanBlocked && !humanWaiting)
+                                _BottomNav(
                                   scale: scale,
-                                  onTap: () {
-                                    final Map<String, String> qp =
-                                        <String, String>{};
-                                    if (_selected.isNotEmpty) {
-                                      final List<String> ids =
-                                          _selected.toList()..sort();
-                                      qp['check_ids'] = ids.join(',');
-                                      qp['checks'] = ids
-                                          .map(
-                                            (String id) =>
-                                                checkNamesById[id] ?? id,
-                                          )
-                                          .join(',');
-                                    }
-                                    if (_industry.trim().isNotEmpty) {
-                                      qp['industry'] = _industry.trim();
-                                    }
-                                    if (_flow == 'product') {
-                                      qp['flow'] = 'product';
-                                      qp['mode'] = _mode;
+                                  child: _BottomContinue(
+                                    scale: scale,
+                                    onTap: () {
+                                      final Map<String, String> qp =
+                                          <String, String>{};
+                                      if (_selected.isNotEmpty) {
+                                        final List<String> ids =
+                                            _selected.toList()..sort();
+                                        qp['check_ids'] = ids.join(',');
+                                        qp['checks'] = ids
+                                            .map(
+                                              (String id) =>
+                                                  checkNamesById[id] ?? id,
+                                            )
+                                            .join(',');
+                                      }
                                       if (_industry.trim().isNotEmpty) {
-                                        qp['sector'] = _industry.trim();
                                         qp['industry'] = _industry.trim();
                                       }
-                                      if (_sectorTitle.trim().isNotEmpty) {
-                                        qp['sector_title'] = _sectorTitle
-                                            .trim();
+                                      if (_flow == 'product') {
+                                        qp['flow'] = 'product';
+                                        qp['mode'] = _mode;
+                                        if (_industry.trim().isNotEmpty) {
+                                          qp['sector'] = _industry.trim();
+                                          qp['industry'] = _industry.trim();
+                                        }
+                                        if (_sectorTitle.trim().isNotEmpty) {
+                                          qp['sector_title'] = _sectorTitle
+                                              .trim();
+                                        }
+                                        if (_categoryId.trim().isNotEmpty) {
+                                          qp['category_id'] = _categoryId
+                                              .trim();
+                                        }
+                                        if (_warrantySupport
+                                            .trim()
+                                            .isNotEmpty) {
+                                          qp['warranty_support'] =
+                                              _warrantySupport.trim();
+                                        }
+                                        if (_supportsWarranty) {
+                                          qp['supports_warranty'] = 'true';
+                                        }
                                       }
-                                      if (_categoryId.trim().isNotEmpty) {
-                                        qp['category_id'] = _categoryId.trim();
-                                      }
-                                      if (_warrantySupport.trim().isNotEmpty) {
-                                        qp['warranty_support'] =
-                                            _warrantySupport.trim();
-                                      }
-                                      if (_supportsWarranty) {
-                                        qp['supports_warranty'] = 'true';
-                                      }
-                                    }
-                                    final Uri uri = Uri(
-                                      path: _flow == 'product'
-                                          ? AppRouter.productBulkUploadPath
-                                          : AppRouter
-                                                .verificationPermissionsPath,
-                                      queryParameters: qp,
-                                    );
-                                    context.push(
-                                      uri.toString(),
-                                      extra: _flow == 'product'
-                                          ? _industry
-                                          : null,
-                                    );
-                                  },
+                                      final Uri uri = Uri(
+                                        path: _flow == 'product'
+                                            ? AppRouter.productBulkUploadPath
+                                            : AppRouter
+                                                  .verificationPermissionsPath,
+                                        queryParameters: qp,
+                                      );
+                                      context.push(
+                                        uri.toString(),
+                                        extra: _flow == 'product'
+                                            ? _industry
+                                            : null,
+                                      );
+                                    },
+                                  ),
                                 ),
-                              ),
                             ],
                           ),
                         ),

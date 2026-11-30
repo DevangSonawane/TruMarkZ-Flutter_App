@@ -3284,7 +3284,7 @@ class _OcrDocumentsFlowPageState extends ConsumerState<OcrDocumentsFlowPage> {
     if (humanBatchIndustryOrWarn(
           context: context,
           ref: ref,
-          fallback: _industry,
+          draftIndustry: _industry,
         ) ==
         null) {
       return;
@@ -3348,7 +3348,7 @@ class _OcrDocumentsFlowPageState extends ConsumerState<OcrDocumentsFlowPage> {
     final String? batchIndustry = humanBatchIndustryOrWarn(
       context: context,
       ref: ref,
-      fallback: _industry,
+      draftIndustry: _industry,
     );
     if (batchIndustry == null) return;
     setState(() => _isUploadingDocs = true);
