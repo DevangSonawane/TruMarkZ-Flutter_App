@@ -280,7 +280,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      expect(find.text('upload industry=IT&schema=Driver+ID'), findsOneWidget);
+      expect(
+        find.text('upload industry=IT&schema=Driver+ID&schema_id=b'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('no templates: the step is skipped', (
@@ -334,7 +337,76 @@ void main() {
       await tester.tap(find.text('Use template'));
       await tester.pumpAndSettle();
       expect((await result)?.label, 'Kept');
+      expect((await result)?.id, 'a');
       expect(router.state.uri.path, '/home');
+    });
+
+    testWidgets('a choice renamed before the page opens is found by id', (
+      WidgetTester tester,
+    ) async {
+      final _Repo repo = _Repo()
+        ..configs = <Map<String, dynamic>>[_cfg('a', 'New')];
+      await pumpPage(
+        tester,
+        repo,
+        '/choose-template?space=human&next=/upload&schema=Old&schema_id=a',
+      );
+      expect(find.textContaining('no longer available'), findsNothing);
+      expect(continueButton(tester).onPressed, isNotNull);
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('upload schema=New&schema_id=a'), findsOneWidget);
+    });
+  });
+
+  group('SchemaTemplateSummary', () {
+    Future<void> pumpSummary(
+      WidgetTester tester,
+      _Repo repo, {
+      required String? label,
+      String? id,
+      List<String>? renames,
+    }) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: <Override>[
+            authNotifierProvider.overrideWith(_Auth.new),
+            verificationRepositoryProvider.overrideWithValue(repo),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: SchemaTemplateSummary(
+                spaceType: 'human',
+                label: label,
+                id: id,
+                onRenamed: (String v) => renames?.add(v),
+                onChange: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('follows a rename by id', (WidgetTester tester) async {
+      final List<String> renames = <String>[];
+      final _Repo repo = _Repo()
+        ..configs = <Map<String, dynamic>>[_cfg('a', 'New')];
+      await pumpSummary(tester, repo, label: 'Old', id: 'a', renames: renames);
+      expect(renames, <String>['New']);
+      expect(find.text('New'), findsOneWidget);
+      expect(find.textContaining('no longer available'), findsNothing);
+    });
+
+    testWidgets('warns when neither label nor id is found', (
+      WidgetTester tester,
+    ) async {
+      final _Repo repo = _Repo()
+        ..configs = <Map<String, dynamic>>[_cfg('a', 'Kept')];
+      await pumpSummary(tester, repo, label: 'Gone', id: 'zzz');
+      expect(find.textContaining('no longer available'), findsOneWidget);
+      expect(find.text('Change'), findsOneWidget);
     });
   });
 }

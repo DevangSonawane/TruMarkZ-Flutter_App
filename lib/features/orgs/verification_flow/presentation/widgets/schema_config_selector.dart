@@ -34,9 +34,27 @@ enum SchemaPickerStatus {
 /// Result of the Choose Template page in pick mode. [label] null = the
 /// organization's default / Standard template (no `schema_name`).
 class SchemaTemplatePick {
-  const SchemaTemplatePick(this.label);
+  const SchemaTemplatePick(this.label, [this.id]);
 
   final String? label;
+
+  /// The template's id, so a later rename can still be followed.
+  final String? id;
+}
+
+/// A remembered `{id, label}` choice matched against the current list.
+class SchemaTemplateMatch {
+  const SchemaTemplateMatch._(this.config, {this.unavailable = false});
+
+  /// The matching template (null for default/Standard or while unknown).
+  final SchemaConfig? config;
+
+  /// The choice can't be found by label or by id.
+  final bool unavailable;
+
+  /// The template was found by id under a new label.
+  bool renamedFrom(String? label) =>
+      config != null && label != null && config!.label != label;
 }
 
 const String _kUnavailableMessage =
@@ -62,6 +80,7 @@ class SchemaConfigSelector extends ConsumerStatefulWidget {
     required this.spaceType,
     required this.value,
     required this.onChanged,
+    this.valueId,
     this.enabled = true,
     this.padding = const EdgeInsets.only(bottom: 16),
     this.grid = false,
@@ -80,6 +99,9 @@ class SchemaConfigSelector extends ConsumerStatefulWidget {
 
   /// The chosen template's `label` (sent as `schema_name`), or null.
   final String? value;
+
+  /// The id remembered with [value], used to follow a rename.
+  final String? valueId;
   final ValueChanged<String?> onChanged;
   final bool enabled;
   final EdgeInsetsGeometry padding;
@@ -136,33 +158,63 @@ class SchemaConfigSelector extends ConsumerStatefulWidget {
     return active.where((SchemaConfig c) => c.isDefault).firstOrNull;
   }
 
-  /// True when [label] was chosen but the freshly loaded list no longer has
-  /// it. False while the list is loading or failed (the server decides).
-  static bool selectionUnavailable(
+  /// Matches a remembered `{id, label}` against the loaded list, like the
+  /// web: by label first, then by id (a rename). Neither = unavailable.
+  /// Nothing is unavailable while the list is loading or failed (the server
+  /// decides then).
+  static SchemaTemplateMatch matchSelection(
     WidgetRef ref,
     String spaceType,
-    String? label,
-  ) {
-    if (label == null || label.trim().isEmpty) return false;
+    String? label, {
+    String? id,
+  }) {
+    if (label == null || label.trim().isEmpty) {
+      return const SchemaTemplateMatch._(null);
+    }
     final List<SchemaConfig>? items = ref
         .read(schemaConfigsProvider(providerKey(ref, spaceType)))
         .valueOrNull;
-    if (items == null) return false;
-    return !visibleTemplates(
-      items,
-      spaceType,
-    ).any((SchemaConfig c) => c.label == label);
+    if (items == null) return const SchemaTemplateMatch._(null);
+    final List<SchemaConfig> templates = visibleTemplates(items, spaceType);
+    final SchemaConfig? byLabel = templates
+        .where((SchemaConfig c) => c.label == label)
+        .firstOrNull;
+    if (byLabel != null) return SchemaTemplateMatch._(byLabel);
+    final String wantedId = id?.trim() ?? '';
+    final SchemaConfig? byId = wantedId.isEmpty
+        ? null
+        : templates.where((SchemaConfig c) => c.id == wantedId).firstOrNull;
+    if (byId != null) return SchemaTemplateMatch._(byId);
+    return const SchemaTemplateMatch._(null, unavailable: true);
   }
 
-  /// Call before creating a batch. Returns false (and tells the user) when
-  /// the chosen template is no longer available.
+  /// True when the chosen template can't be found by label or by [id].
+  static bool selectionUnavailable(
+    WidgetRef ref,
+    String spaceType,
+    String? label, {
+    String? id,
+  }) => matchSelection(ref, spaceType, label, id: id).unavailable;
+
+  /// Call before creating a batch. Follows a rename (calls [onRenamed] with
+  /// the new label, so the request sends it) and returns false, telling the
+  /// user, when the chosen template is no longer available.
   static bool guardSelection(
     BuildContext context,
     WidgetRef ref,
     String spaceType,
-    String? label,
-  ) {
-    if (!selectionUnavailable(ref, spaceType, label)) return true;
+    String? label, {
+    String? id,
+    ValueChanged<String>? onRenamed,
+  }) {
+    final SchemaTemplateMatch match = matchSelection(
+      ref,
+      spaceType,
+      label,
+      id: id,
+    );
+    if (match.renamedFrom(label)) onRenamed?.call(match.config!.label);
+    if (!match.unavailable) return true;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(content: Text(_kUnavailableMessage)));
@@ -205,6 +257,13 @@ class _SchemaConfigSelectorState extends ConsumerState<SchemaConfigSelector> {
   bool _continueWithDefault = false;
 
   SchemaPickerStatus? _reported;
+
+  @override
+  void initState() {
+    super.initState();
+    _chosenLabel = widget.value;
+    _chosenId = widget.valueId;
+  }
 
   void _report(SchemaPickerStatus status) {
     if (_reported == status || widget.onStatusChanged == null) return;
@@ -976,12 +1035,20 @@ class SchemaTemplateSummary extends ConsumerWidget {
     required this.spaceType,
     required this.label,
     required this.onChange,
+    this.id,
+    this.onRenamed,
     this.enabled = true,
     this.padding = EdgeInsets.zero,
   });
 
   final String spaceType;
   final String? label;
+
+  /// The id remembered with [label]; a renamed template is followed by it.
+  final String? id;
+
+  /// Called with the new label when the template was renamed.
+  final ValueChanged<String>? onRenamed;
   final VoidCallback onChange;
   final bool enabled;
   final EdgeInsetsGeometry padding;
@@ -1004,11 +1071,20 @@ class SchemaTemplateSummary extends ConsumerWidget {
     final SchemaConfig? defaultConfig = templates
         .where((SchemaConfig c) => c.isDefault)
         .firstOrNull;
-    final SchemaConfig? chosen = label == null
-        ? defaultConfig
-        : templates.where((SchemaConfig c) => c.label == label).firstOrNull;
-    final bool unavailable = items != null && label != null && chosen == null;
+    final SchemaTemplateMatch match = SchemaConfigSelector.matchSelection(
+      ref,
+      spaceType,
+      label,
+      id: id,
+    );
+    if (match.renamedFrom(label) && onRenamed != null) {
+      final String newLabel = match.config!.label;
+      WidgetsBinding.instance.addPostFrameCallback((_) => onRenamed!(newLabel));
+    }
+    final SchemaConfig? chosen = label == null ? defaultConfig : match.config;
+    final bool unavailable = match.unavailable;
     final String title =
+        chosen?.label ??
         label ??
         (defaultConfig?.label ??
             (items == null ? "Organization's default" : 'Standard template'));

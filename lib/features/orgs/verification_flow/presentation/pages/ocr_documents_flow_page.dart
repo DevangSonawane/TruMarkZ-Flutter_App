@@ -1333,6 +1333,9 @@ class _OcrDocumentsFlowPageState extends ConsumerState<OcrDocumentsFlowPage> {
 
   String _industry = '';
   String? _schemaLabel;
+
+  /// Id remembered with [_schemaLabel], so a renamed template is followed.
+  String? _schemaId;
   String _credentialVisibility = 'public_searchable';
   Set<String> _checks = <String>{};
 
@@ -1584,7 +1587,11 @@ class _OcrDocumentsFlowPageState extends ConsumerState<OcrDocumentsFlowPage> {
       }
       _industry = (qp['industry'] ?? _industry).trim();
       final String schema = (qp['schema'] ?? '').trim();
-      if (schema.isNotEmpty) _schemaLabel = schema;
+      if (schema.isNotEmpty) {
+        _schemaLabel = schema;
+        final String schemaId = (qp['schema_id'] ?? '').trim();
+        _schemaId = schemaId.isEmpty ? null : schemaId;
+      }
       final String access = (qp['access'] ?? '').trim().toLowerCase();
       if (access.isNotEmpty) _credentialVisibility = access;
       final List<String>? checks = split(qp['checks']);
@@ -3356,6 +3363,8 @@ class _OcrDocumentsFlowPageState extends ConsumerState<OcrDocumentsFlowPage> {
       ref,
       'human',
       _schemaLabel,
+      id: _schemaId,
+      onRenamed: (String label) => setState(() => _schemaLabel = label),
     )) {
       return;
     }
@@ -3438,7 +3447,10 @@ class _OcrDocumentsFlowPageState extends ConsumerState<OcrDocumentsFlowPage> {
             ref,
             'human',
             apiError,
-            (_) => setState(() => _schemaLabel = null),
+            (_) => setState(() {
+              _schemaLabel = null;
+              _schemaId = null;
+            }),
           ) ??
           _friendlyError(error);
       ScaffoldMessenger.of(context).showSnackBar(

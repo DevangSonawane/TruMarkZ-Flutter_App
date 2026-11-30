@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../../core/router/app_router.dart';
@@ -16,13 +17,15 @@ import '../widgets/schema_config_selector.dart';
 /// * `space`  – `human` | `product` | `warranty`;
 /// * `next`   – the upload page to open on Continue. Every other query
 ///   parameter (and `extra`) is forwarded to it, plus `schema` = the chosen
-///   template's label (left out for the default / Standard template);
-/// * `schema` – a previous choice to preselect;
+///   template's label and `schema_id` = its id (both left out for the
+///   default / Standard template);
+/// * `schema`, `schema_id` – a previous choice to preselect (matched by
+///   label, then by id after a rename);
 /// * `pick=1` – pick mode: Continue pops a [SchemaTemplatePick] instead of
 ///   opening `next` (used by "Change" on the upload pages).
 ///
 /// Organizations without templates skip this step automatically.
-class ChooseTemplatePage extends StatefulWidget {
+class ChooseTemplatePage extends ConsumerStatefulWidget {
   const ChooseTemplatePage({super.key});
 
   /// Opens the template step in front of [nextPath].
@@ -50,6 +53,7 @@ class ChooseTemplatePage extends StatefulWidget {
     BuildContext context, {
     required String spaceType,
     String? current,
+    String? currentId,
   }) {
     final Uri uri = Uri(
       path: AppRouter.chooseTemplatePath,
@@ -58,16 +62,18 @@ class ChooseTemplatePage extends StatefulWidget {
         'pick': '1',
         if (current != null && current.trim().isNotEmpty)
           'schema': current.trim(),
+        if (current != null && currentId != null && currentId.trim().isNotEmpty)
+          'schema_id': currentId.trim(),
       },
     );
     return context.push<SchemaTemplatePick>(uri.toString());
   }
 
   @override
-  State<ChooseTemplatePage> createState() => _ChooseTemplatePageState();
+  ConsumerState<ChooseTemplatePage> createState() => _ChooseTemplatePageState();
 }
 
-class _ChooseTemplatePageState extends State<ChooseTemplatePage> {
+class _ChooseTemplatePageState extends ConsumerState<ChooseTemplatePage> {
   bool _didInit = false;
   String _spaceType = 'human';
   String _next = '';
@@ -76,6 +82,7 @@ class _ChooseTemplatePageState extends State<ChooseTemplatePage> {
   Object? _extra;
 
   String? _label;
+  String? _initialId;
   SchemaPickerStatus _status = SchemaPickerStatus.loading;
   bool _leaving = false;
 
@@ -94,9 +101,17 @@ class _ChooseTemplatePageState extends State<ChooseTemplatePage> {
     _pickMode = qp['pick'] == '1';
     final String schema = (qp['schema'] ?? '').trim();
     _label = schema.isEmpty ? null : schema;
+    final String schemaId = (qp['schema_id'] ?? '').trim();
+    _initialId = _label == null || schemaId.isEmpty ? null : schemaId;
     _forward = <String, String>{
       for (final MapEntry<String, String> e in qp.entries)
-        if (!const <String>{'space', 'next', 'pick', 'schema'}.contains(e.key))
+        if (!const <String>{
+          'space',
+          'next',
+          'pick',
+          'schema',
+          'schema_id',
+        }.contains(e.key))
           e.key: e.value,
     };
     _extra = state.extra;
@@ -115,9 +130,15 @@ class _ChooseTemplatePageState extends State<ChooseTemplatePage> {
   void _proceed({bool skip = false}) {
     if (_leaving) return;
     final String? label = skip ? null : _label;
+    // Remember `{id, label}` so a later rename is still followed.
+    final String? id = SchemaConfigSelector.matchSelection(
+      ref,
+      _spaceType,
+      label,
+    ).config?.id;
     if (_pickMode) {
       _leaving = true;
-      context.pop(SchemaTemplatePick(label));
+      context.pop(SchemaTemplatePick(label, id));
       return;
     }
     if (_next.isEmpty) return;
@@ -127,6 +148,7 @@ class _ChooseTemplatePageState extends State<ChooseTemplatePage> {
       queryParameters: <String, String>{
         ..._forward,
         if (label != null && label.isNotEmpty) 'schema': label,
+        if (label != null && id != null && id.isNotEmpty) 'schema_id': id,
       },
     );
     if (skip) {
@@ -215,6 +237,7 @@ class _ChooseTemplatePageState extends State<ChooseTemplatePage> {
                                   SchemaConfigSelector(
                                     spaceType: _spaceType,
                                     value: _label,
+                                    valueId: _initialId,
                                     grid: true,
                                     padding: EdgeInsets.zero,
                                     onStatusChanged: _onStatus,

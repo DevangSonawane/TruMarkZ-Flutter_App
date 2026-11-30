@@ -131,6 +131,9 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
   /// default (`schema_name` omitted, so the backend applies it).
   String? _schemaLabel;
 
+  /// Id remembered with [_schemaLabel], so a renamed template is followed.
+  String? _schemaId;
+
   /// The Human schema this batch will use (picked, else the organization
   /// default); used for column matching and template columns.
   SchemaConfig? get _schemaConfig =>
@@ -141,13 +144,22 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
       context,
       spaceType: 'human',
       current: _schemaLabel,
+      currentId: _schemaId,
     );
     if (pick == null || !mounted) return;
+    _schemaId = pick.id;
     _onSchemaChanged(pick.label);
+  }
+
+  /// The chosen template was renamed: keep it under its new label.
+  void _onTemplateRenamed(String label) {
+    if (!mounted || label == _schemaLabel) return;
+    _onSchemaChanged(label);
   }
 
   void _onSchemaChanged(String? label) {
     setState(() {
+      if (label == null) _schemaId = null;
       _schemaLabel = label;
       _reparsePickedFile();
     });
@@ -226,7 +238,11 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
     final Map<String, String> qp = uri.queryParameters;
     // Chosen on the Choose Template step; absent = organization default.
     final String routeSchema = (qp['schema'] ?? '').trim();
+    final String routeSchemaId = (qp['schema_id'] ?? '').trim();
     _schemaLabel = routeSchema.isEmpty ? null : routeSchema;
+    _schemaId = _schemaLabel == null || routeSchemaId.isEmpty
+        ? null
+        : routeSchemaId;
     final String nextIndustry = (qp['industry'] ?? _industry).trim();
     final String nextVisibility = (qp['access'] ?? _credentialVisibility)
         .trim()
@@ -1253,6 +1269,8 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
       ref,
       'human',
       _schemaLabel,
+      id: _schemaId,
+      onRenamed: _onTemplateRenamed,
     )) {
       return;
     }
@@ -1277,6 +1295,9 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
           'columns': _columnsController.text.trim(),
         if (_schemaLabel?.trim().isNotEmpty == true)
           'schema': _schemaLabel!.trim(),
+        if (_schemaLabel?.trim().isNotEmpty == true &&
+            _schemaId?.trim().isNotEmpty == true)
+          'schema_id': _schemaId!.trim(),
       },
     );
     context.push(uri.toString());
@@ -1364,6 +1385,8 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
                 ref,
                 'human',
                 _schemaLabel,
+                id: _schemaId,
+                onRenamed: _onTemplateRenamed,
               )) {
                 return;
               }
@@ -2133,6 +2156,8 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
       ref,
       'human',
       _schemaLabel,
+      id: _schemaId,
+      onRenamed: _onTemplateRenamed,
     )) {
       return;
     }
@@ -2484,6 +2509,8 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
       ref,
       'human',
       _schemaLabel,
+      id: _schemaId,
+      onRenamed: _onTemplateRenamed,
     )) {
       return;
     }
@@ -3086,6 +3113,8 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
                                     SchemaTemplateSummary(
                                       spaceType: 'human',
                                       label: _schemaLabel,
+                                      id: _schemaId,
+                                      onRenamed: _onTemplateRenamed,
                                       enabled: !_isUploading,
                                       onChange: _changeTemplate,
                                     ),
@@ -3344,7 +3373,15 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
                                           _parsedUsers.isNotEmpty &&
                                           batchValue.text.trim().isNotEmpty &&
                                           !_isUploading &&
-                                          !_preflightChecking,
+                                          !_preflightChecking &&
+                                          // Chosen template gone: choose
+                                          // another first.
+                                          !SchemaConfigSelector.selectionUnavailable(
+                                            ref,
+                                            'human',
+                                            _schemaLabel,
+                                            id: _schemaId,
+                                          ),
                                       onTap: () => _confirmAndCreateBatch(),
                                     ),
                               ),

@@ -66,6 +66,9 @@ class _ProductBulkUploadPageState extends ConsumerState<ProductBulkUploadPage> {
   /// default (`schema_name` omitted, so the backend applies it).
   String? _schemaLabel;
 
+  /// Id remembered with [_schemaLabel], so a renamed template is followed.
+  String? _schemaId;
+
   /// The schema this batch will use (picked or default), for template
   /// columns and column matching.
   Future<void> _changeTemplate() async {
@@ -73,9 +76,19 @@ class _ProductBulkUploadPageState extends ConsumerState<ProductBulkUploadPage> {
       context,
       spaceType: _schemaSpaceType,
       current: _schemaLabel,
+      currentId: _schemaId,
     );
     if (pick == null || !mounted) return;
-    setState(() => _schemaLabel = pick.label);
+    setState(() {
+      _schemaLabel = pick.label;
+      _schemaId = pick.id;
+    });
+  }
+
+  /// The chosen template was renamed: keep it under its new label.
+  void _onTemplateRenamed(String label) {
+    if (!mounted || label == _schemaLabel) return;
+    setState(() => _schemaLabel = label);
   }
 
   String? get _defaultSchemaLabel => SchemaConfigSelector.effectiveConfig(
@@ -491,7 +504,11 @@ class _ProductBulkUploadPageState extends ConsumerState<ProductBulkUploadPage> {
     final String previousMode = _mode;
     // Chosen on the Choose Template step; absent = organization default.
     final String routeSchema = (qp['schema'] ?? '').trim();
+    final String routeSchemaId = (qp['schema_id'] ?? '').trim();
     _schemaLabel = routeSchema.isEmpty ? null : routeSchema;
+    _schemaId = _schemaLabel == null || routeSchemaId.isEmpty
+        ? null
+        : routeSchemaId;
 
     final String flowIndustry = (qp['industry'] ?? '').trim();
     if (flowIndustry.isNotEmpty) {
@@ -758,6 +775,8 @@ class _ProductBulkUploadPageState extends ConsumerState<ProductBulkUploadPage> {
       ref,
       _schemaSpaceType,
       _schemaLabel,
+      id: _schemaId,
+      onRenamed: _onTemplateRenamed,
     )) {
       return;
     }
@@ -821,7 +840,10 @@ class _ProductBulkUploadPageState extends ConsumerState<ProductBulkUploadPage> {
         ref,
         _schemaSpaceType,
         e,
-        (String? v) => setState(() => _schemaLabel = v),
+        (String? v) => setState(() {
+          _schemaLabel = v;
+          _schemaId = null;
+        }),
       );
       ScaffoldMessenger.of(
         context,
@@ -1065,6 +1087,8 @@ class _ProductBulkUploadPageState extends ConsumerState<ProductBulkUploadPage> {
                                     SchemaTemplateSummary(
                                       spaceType: _schemaSpaceType,
                                       label: _schemaLabel,
+                                      id: _schemaId,
+                                      onRenamed: _onTemplateRenamed,
                                       enabled: !_creating,
                                       onChange: _changeTemplate,
                                     ),
@@ -1259,7 +1283,14 @@ class _ProductBulkUploadPageState extends ConsumerState<ProductBulkUploadPage> {
                                                     .isNotEmpty ??
                                                 false) &&
                                             !_parsingFile)) &&
-                                    (!_creating),
+                                    (!_creating) &&
+                                    // Chosen template gone: choose another.
+                                    !SchemaConfigSelector.selectionUnavailable(
+                                      ref,
+                                      _schemaSpaceType,
+                                      _schemaLabel,
+                                      id: _schemaId,
+                                    ),
                                 onTap: _confirmAndCreateBatch,
                                 label: 'Create Batch',
                               ),
