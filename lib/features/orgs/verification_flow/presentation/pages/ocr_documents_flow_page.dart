@@ -3351,6 +3351,14 @@ class _OcrDocumentsFlowPageState extends ConsumerState<OcrDocumentsFlowPage> {
       draftIndustry: _industry,
     );
     if (batchIndustry == null) return;
+    if (!SchemaConfigSelector.guardSelection(
+      context,
+      ref,
+      'human',
+      _schemaLabel,
+    )) {
+      return;
+    }
     setState(() => _isUploadingDocs = true);
     final String batchName = _batchNameController.text.trim();
     try {

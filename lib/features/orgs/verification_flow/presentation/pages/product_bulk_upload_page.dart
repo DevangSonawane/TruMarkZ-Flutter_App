@@ -739,6 +739,14 @@ class _ProductBulkUploadPageState extends ConsumerState<ProductBulkUploadPage> {
       );
       return;
     }
+    if (!SchemaConfigSelector.guardSelection(
+      context,
+      ref,
+      _schemaSpaceType,
+      _schemaLabel,
+    )) {
+      return;
+    }
     final String resolvedIndustry = _effectiveIndustry();
 
     setState(() => _creating = true);

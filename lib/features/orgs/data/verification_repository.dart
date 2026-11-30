@@ -55,6 +55,20 @@ final schemaConfigsProvider = FutureProvider.family
           );
     });
 
+/// Template image bytes, keyed by `'<org_id>|<config_id>|<image version>'`
+/// where the version is `image_updated_at` (or `image_url`). Kept alive so
+/// scrolling a template list doesn't download again; a replaced image gets a
+/// new key. Use [SchemaConfig.imageCacheKey].
+final schemaConfigImageProvider = FutureProvider.family<Uint8List, String>((
+  ref,
+  key,
+) async {
+  final List<String> parts = key.split('|');
+  return ref
+      .read(verificationRepositoryProvider)
+      .getSchemaConfigImage(orgId: parts[0], configId: parts[1]);
+});
+
 /// Secure Certificate Access state (mode + visitor grants) for one Human
 /// batch. Invalidate after a mode change or a revoke.
 final certificateAccessProvider = FutureProvider.family
@@ -601,6 +615,19 @@ class VerificationRepository {
     return SchemaConfig.fromJson(
       res['config'] is Map ? Map<String, dynamic>.from(res['config']) : res,
     );
+  }
+
+  /// `GET …/schema-configs/{config_id}/image`: the template image bytes
+  /// (PNG, JPEG or WebP). Needs the bearer token, so it can't be loaded with
+  /// a plain `Image.network`. 404 when the template has no image.
+  Future<Uint8List> getSchemaConfigImage({
+    required String orgId,
+    required String configId,
+  }) async {
+    final VerificationBinaryResponse res = await _api.verificationGetBinary(
+      '${_schemaConfigsPath(orgId)}/${Uri.encodeComponent(configId.trim())}/image',
+    );
+    return res.bytes;
   }
 
   /// Uploads or replaces a schema image for an organization-owned config.

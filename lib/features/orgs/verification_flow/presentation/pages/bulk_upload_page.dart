@@ -1234,6 +1234,14 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
   /// forwarding the current flow context. Replaces the legacy attach sheet
   /// for new uploads; legacy dialog code below stays for reference.
   void _openOcrDocumentsFlow() {
+    if (!SchemaConfigSelector.guardSelection(
+      context,
+      ref,
+      'human',
+      _schemaLabel,
+    )) {
+      return;
+    }
     if (_batchNameController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please enter a batch name first.')),
@@ -1337,6 +1345,14 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
                 draftIndustry: _industry,
               );
               if (batchIndustry == null) return;
+              if (!SchemaConfigSelector.guardSelection(
+                context,
+                ref,
+                'human',
+                _schemaLabel,
+              )) {
+                return;
+              }
               setDialogState(() {
                 isProcessing = true;
                 busyStatus =
@@ -2098,6 +2114,14 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
       draftIndustry: _industry,
     );
     if (batchIndustry == null) return;
+    if (!SchemaConfigSelector.guardSelection(
+      context,
+      ref,
+      'human',
+      _schemaLabel,
+    )) {
+      return;
+    }
 
     // Permission-based batches need an email for every person, so the file
     // must carry an `email` column (new_flutter_trumarkz.md §12b). The
@@ -2441,6 +2465,14 @@ class _BulkUploadPageState extends ConsumerState<BulkUploadPage> {
       draftIndustry: _industry,
     );
     if (batchIndustry == null) return;
+    if (!SchemaConfigSelector.guardSelection(
+      context,
+      ref,
+      'human',
+      _schemaLabel,
+    )) {
+      return;
+    }
 
     setState(() => _isUploading = true);
     try {

@@ -1,21 +1,34 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../../core/models/schema_config_models.dart';
 import '../../../../../core/network/api_client.dart';
-import '../../../../../core/services/token_storage.dart';
 import '../../../../../core/theme/app_colors.dart';
 import '../../../../auth/application/auth_notifier.dart';
 import '../../../../auth/application/auth_state.dart';
 import '../../../data/verification_repository.dart';
 
-/// Optional `schema_name` picker for batch creation.
+const String _kUnavailableMessage =
+    'The template you chose is no longer available. Please choose another.';
+
+/// Certificate template picker for batch creation (the organization's schema
+/// configurations for one `space_type`), following the web app's rules:
 ///
-/// Renders nothing for organizations without schema configurations, so the
-/// legacy flow is unchanged. `null` means "use the organization default",
-/// which is the same as omitting `schema_name`.
-class SchemaConfigSelector extends ConsumerWidget {
+/// * only active templates with a label; the default first, with a badge;
+/// * a built-in "Standard template" card on top when there is no default;
+/// * `value == null` means the default (or Standard): `schema_name` is
+///   omitted and the backend applies the organization default;
+/// * a remembered choice is matched by label, then by id (a rename); when
+///   neither matches it is "no longer available" and the batch is blocked
+///   ([guardSelection]) until another one is picked;
+/// * load failure: Retry, or continue with the organization's default.
+///
+/// Renders nothing for organizations without templates, so the legacy flow
+/// is unchanged.
+class SchemaConfigSelector extends ConsumerStatefulWidget {
   const SchemaConfigSelector({
     super.key,
     required this.spaceType,
@@ -27,12 +40,12 @@ class SchemaConfigSelector extends ConsumerWidget {
 
   /// `human`, `product` or `warranty`.
   final String spaceType;
+
+  /// The chosen template's `label` (sent as `schema_name`), or null.
   final String? value;
   final ValueChanged<String?> onChanged;
   final bool enabled;
   final EdgeInsetsGeometry padding;
-
-  static const String _defaultOption = '';
 
   /// [watch] only from build; callbacks (refresh, error handlers) must read.
   static String providerKey(
@@ -47,6 +60,24 @@ class SchemaConfigSelector extends ConsumerWidget {
     return '$orgId::$spaceType';
   }
 
+  /// Active, labelled templates of [spaceType], default first.
+  static List<SchemaConfig> visibleTemplates(
+    List<SchemaConfig> items,
+    String spaceType,
+  ) {
+    final List<SchemaConfig> out = items
+        .where(
+          (SchemaConfig c) =>
+              c.isActive && c.spaceType == spaceType && c.label.isNotEmpty,
+        )
+        .toList();
+    out.sort(
+      (SchemaConfig a, SchemaConfig b) =>
+          (b.isDefault ? 1 : 0) - (a.isDefault ? 1 : 0),
+    );
+    return out;
+  }
+
   /// The configuration a batch created now would use: the picked [label], or
   /// the organization's default when nothing is picked; null when neither
   /// exists (legacy/standard layout). Reads the list this widget loaded.
@@ -55,18 +86,50 @@ class SchemaConfigSelector extends ConsumerWidget {
     String spaceType,
     String? label,
   ) {
-    final List<SchemaConfig> configs =
-        ref
-            .read(schemaConfigsProvider(providerKey(ref, spaceType)))
-            .valueOrNull ??
-        const <SchemaConfig>[];
-    final Iterable<SchemaConfig> active = configs.where(
-      (SchemaConfig c) => c.isActive && c.spaceType == spaceType,
+    final List<SchemaConfig> active = visibleTemplates(
+      ref
+              .read(schemaConfigsProvider(providerKey(ref, spaceType)))
+              .valueOrNull ??
+          const <SchemaConfig>[],
+      spaceType,
     );
     if (label != null) {
       return active.where((SchemaConfig c) => c.label == label).firstOrNull;
     }
     return active.where((SchemaConfig c) => c.isDefault).firstOrNull;
+  }
+
+  /// True when [label] was chosen but the freshly loaded list no longer has
+  /// it. False while the list is loading or failed (the server decides).
+  static bool selectionUnavailable(
+    WidgetRef ref,
+    String spaceType,
+    String? label,
+  ) {
+    if (label == null || label.trim().isEmpty) return false;
+    final List<SchemaConfig>? items = ref
+        .read(schemaConfigsProvider(providerKey(ref, spaceType)))
+        .valueOrNull;
+    if (items == null) return false;
+    return !visibleTemplates(
+      items,
+      spaceType,
+    ).any((SchemaConfig c) => c.label == label);
+  }
+
+  /// Call before creating a batch. Returns false (and tells the user) when
+  /// the chosen template is no longer available.
+  static bool guardSelection(
+    BuildContext context,
+    WidgetRef ref,
+    String spaceType,
+    String? label,
+  ) {
+    if (!selectionUnavailable(ref, spaceType, label)) return true;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text(_kUnavailableMessage)));
+    return false;
   }
 
   /// Call after a stale-selection 400 so the list is fetched again.
@@ -87,315 +150,403 @@ class SchemaConfigSelector extends ConsumerWidget {
     if (apiError == null || !apiError.isStaleSchemaSelection) return null;
     clearSelection(null);
     refresh(ref, spaceType);
-    return '${apiError.message}\nThe schema list has been refreshed — please '
-        'choose a schema again.';
+    return '${apiError.message}\nThe template list has been refreshed — please '
+        'choose a template again.';
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SchemaConfigSelector> createState() =>
+      _SchemaConfigSelectorState();
+}
+
+class _SchemaConfigSelectorState extends ConsumerState<SchemaConfigSelector> {
+  /// The id behind the chosen label, so a renamed template is still found.
+  String? _chosenId;
+  String? _chosenLabel;
+
+  /// The list failed and the user chose to continue with the default.
+  bool _continueWithDefault = false;
+
+  void _pick(SchemaConfig? config) {
+    _chosenId = config?.id;
+    _chosenLabel = config?.label;
+    widget.onChanged(config?.label);
+  }
+
+  /// Keeps [_chosenId] in sync and follows a rename. Returns true when the
+  /// current choice can't be found any more.
+  bool _reconcile(List<SchemaConfig> templates) {
+    final String? label = widget.value;
+    if (label == null) return false;
+    final SchemaConfig? byLabel = templates
+        .where((SchemaConfig c) => c.label == label)
+        .firstOrNull;
+    if (byLabel != null) {
+      _chosenId = byLabel.id;
+      _chosenLabel = byLabel.label;
+      return false;
+    }
+    final SchemaConfig? byId = _chosenLabel == label && _chosenId != null
+        ? templates.where((SchemaConfig c) => c.id == _chosenId).firstOrNull
+        : null;
+    if (byId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _pick(byId);
+      });
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String key = SchemaConfigSelector.providerKey(
+      ref,
+      widget.spaceType,
+      watch: true,
+    );
     final AsyncValue<List<SchemaConfig>> configs = ref.watch(
-      schemaConfigsProvider(providerKey(ref, spaceType, watch: true)),
+      schemaConfigsProvider(key),
     );
 
-    return configs.when(
-      loading: () => const SizedBox.shrink(),
-      // The list is optional: a failure must never block batch creation.
-      error: (Object _, StackTrace _) => const SizedBox.shrink(),
+    final Widget? body = configs.when<Widget?>(
+      skipLoadingOnRefresh: false,
+      loading: () => const _SkeletonRow(),
+      error: (Object _, StackTrace _) => _continueWithDefault
+          ? _InfoLine(
+              text: "Using your organization's default template.",
+              actionLabel: 'Retry',
+              onAction: () {
+                setState(() => _continueWithDefault = false);
+                ref.invalidate(schemaConfigsProvider(key));
+              },
+            )
+          : _LoadError(
+              onRetry: () => ref.invalidate(schemaConfigsProvider(key)),
+              onUseDefault: () {
+                setState(() => _continueWithDefault = true);
+                _pick(null);
+              },
+            ),
       data: (List<SchemaConfig> items) {
-        final List<SchemaConfig> active = items
-            .where((SchemaConfig c) => c.isActive && c.spaceType == spaceType)
-            .toList();
-        if (active.isEmpty) return const SizedBox.shrink();
-
-        final SchemaConfig? defaultConfig = active
+        final List<SchemaConfig> templates =
+            SchemaConfigSelector.visibleTemplates(items, widget.spaceType);
+        if (templates.isEmpty) return null;
+        final bool unavailable = _reconcile(templates);
+        final SchemaConfig? defaultConfig = templates
             .where((SchemaConfig c) => c.isDefault)
             .firstOrNull;
-        final bool selectionStillValid =
-            value == null || active.any((SchemaConfig c) => c.label == value);
-        if (!selectionStillValid) {
-          WidgetsBinding.instance.addPostFrameCallback((_) => onChanged(null));
-        }
+        final SchemaConfig? selected = widget.value == null
+            ? defaultConfig
+            : templates
+                  .where((SchemaConfig c) => c.label == widget.value)
+                  .firstOrNull;
+        final bool standardSelected =
+            widget.value == null && defaultConfig == null;
 
-        final SchemaConfig? effective = selectionStillValid
-            ? active
-                  .where(
-                    (SchemaConfig c) =>
-                        c.label == (value ?? defaultConfig?.label),
-                  )
-                  .firstOrNull
-            : defaultConfig;
-        final String display = value == null || !selectionStillValid
-            ? (defaultConfig != null
-                  ? 'Organization default (${defaultConfig.label})'
-                  : 'Standard format (no custom schema)')
-            : value!;
+        final List<Widget> cards = <Widget>[
+          if (defaultConfig == null)
+            _TemplateCard(
+              title: 'Standard template',
+              subtitle: 'The built-in certificate layout',
+              selected: standardSelected,
+              enabled: widget.enabled,
+              onTap: () => _pick(null),
+            ),
+          for (final SchemaConfig c in templates)
+            _TemplateCard(
+              config: c,
+              title: c.label,
+              isDefault: c.isDefault,
+              selected: !unavailable && identical(c, selected),
+              enabled: widget.enabled,
+              onTap: () => _pick(c),
+            ),
+        ];
 
-        return Padding(
-          padding: padding,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            SizedBox(
+              height: _TemplateCard.height,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: cards.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 10),
+                itemBuilder: (_, int i) => cards[i],
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (unavailable)
+              _Warning(text: _kUnavailableMessage)
+            else
               Text(
-                'DATA SCHEMA',
+                'Selected: ${selected?.label ?? 'Standard template'}'
+                '${selected?.isDefault == true ? ' (default)' : ''}',
                 style: GoogleFonts.inter(
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: FontWeight.w500,
-                  letterSpacing: 1.2,
-                  color: AppColors.textTertiary,
+                  color: AppColors.textSecondary,
                 ),
               ),
-              const SizedBox(height: 8),
-              Container(
-                decoration: BoxDecoration(
-                  color: enabled ? AppColors.cardSurface : AppColors.offWhite,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.border, width: 1.25),
-                ),
-                child: Material(
-                  color: Colors.transparent,
-                  borderRadius: BorderRadius.circular(14),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: enabled
-                        ? () async {
-                            final String? picked = await showDialog<String>(
-                              context: context,
-                              builder: (BuildContext context) =>
-                                  _SchemaPickerDialog(
-                                    configs: active,
-                                    defaultConfig: defaultConfig,
-                                    selected: selectionStillValid
-                                        ? (value ?? _defaultOption)
-                                        : _defaultOption,
-                                  ),
-                            );
-                            if (picked == null) return;
-                            onChanged(picked == _defaultOption ? null : picked);
-                          }
-                        : null,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 54),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
-                        child: Row(
-                          children: <Widget>[
-                            Expanded(
-                              child: Text(
-                                display,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.inter(
-                                  fontSize: 14,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
-                            ),
-                            if (effective?.imageUrl?.isNotEmpty ?? false)
-                              _SchemaImageButton(config: effective!),
-                            const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 8),
-                              child: Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                color: AppColors.textTertiary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Records are validated against the selected schema.',
-                style: GoogleFonts.inter(
-                  fontSize: 11,
-                  color: AppColors.textTertiary,
-                ),
-              ),
-            ],
-          ),
+          ],
         );
       },
+    );
+
+    if (body == null) return const SizedBox.shrink();
+    return Padding(
+      padding: widget.padding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            'CERTIFICATE TEMPLATE',
+            style: GoogleFonts.inter(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              letterSpacing: 1.2,
+              color: AppColors.textTertiary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          body,
+        ],
+      ),
     );
   }
 }
 
-/// Compact centered popup listing the schema options (instead of a tall
-/// bottom sheet). Pops the chosen label, or `''` for the default.
-class _SchemaPickerDialog extends StatelessWidget {
-  const _SchemaPickerDialog({
-    required this.configs,
-    required this.defaultConfig,
+class _TemplateCard extends StatelessWidget {
+  const _TemplateCard({
+    this.config,
+    required this.title,
+    this.subtitle,
+    this.isDefault = false,
     required this.selected,
+    required this.enabled,
+    required this.onTap,
   });
 
-  final List<SchemaConfig> configs;
-  final SchemaConfig? defaultConfig;
-  final String selected;
+  static const double height = 190;
+  static const double width = 150;
+  static const double imageHeight = 96;
+
+  final SchemaConfig? config;
+  final String title;
+  final String? subtitle;
+  final bool isDefault;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    Widget option({
-      required String value,
-      required String title,
-      String? subtitle,
-      SchemaConfig? config,
-    }) {
-      final bool isSelected = value == selected;
-      return Material(
-        color: isSelected ? AppColors.blueTint : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
+    final SchemaConfig? c = config;
+    return SizedBox(
+      width: width,
+      child: Material(
+        color: selected ? AppColors.blueTint : AppColors.cardSurface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: selected ? AppColors.brandBlue : AppColors.border,
+            width: selected ? 2 : 1.25,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => Navigator.of(context).pop(value),
+          onTap: enabled ? onTap : null,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
-            child: Row(
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                Icon(
-                  isSelected
-                      ? Icons.radio_button_checked_rounded
-                      : Icons.radio_button_off_rounded,
-                  size: 20,
-                  color: isSelected
-                      ? AppColors.brandBlue
-                      : AppColors.textTertiary,
+                SizedBox(
+                  height: imageHeight,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: AppColors.offWhite,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: <Widget>[
+                        if (c != null && c.hasImage)
+                          SchemaTemplateImage(config: c)
+                        else
+                          const _ImagePlaceholder(),
+                        if (c != null && c.hasImage)
+                          Positioned(
+                            right: 2,
+                            bottom: 2,
+                            child: _PreviewButton(config: c),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
+                const SizedBox(height: 8),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
                         title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.inter(
-                          fontSize: 14,
-                          fontWeight: isSelected
-                              ? FontWeight.w600
-                              : FontWeight.w400,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
                           color: AppColors.textPrimary,
                         ),
                       ),
-                      if (subtitle != null)
-                        Text(
-                          subtitle,
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
-                            color: AppColors.textTertiary,
-                          ),
-                        ),
-                    ],
-                  ),
+                    ),
+                    if (selected)
+                      const Icon(
+                        Icons.check_circle_rounded,
+                        size: 18,
+                        color: AppColors.brandBlue,
+                      ),
+                  ],
                 ),
-                if (config?.imageUrl?.isNotEmpty ?? false)
-                  _SchemaImageButton(config: config!)
-                else
-                  const SizedBox(width: 44),
+                const Spacer(),
+                if (isDefault)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.brandBlue,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        'Default',
+                        style: GoogleFonts.inter(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  )
+                else if (subtitle != null)
+                  Text(
+                    subtitle!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 10.5,
+                      color: AppColors.textTertiary,
+                    ),
+                  ),
               ],
             ),
           ),
-        ),
-      );
-    }
-
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 40),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 440,
-          maxHeight: MediaQuery.sizeOf(context).height * 0.7,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 8, 6),
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      'Data schema',
-                      style: GoogleFonts.inter(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close',
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
-              ),
-            ),
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-                children: <Widget>[
-                  option(
-                    value: SchemaConfigSelector._defaultOption,
-                    title: defaultConfig != null
-                        ? 'Organization default'
-                        : 'Standard format',
-                    subtitle: defaultConfig != null
-                        ? defaultConfig!.label
-                        : 'No custom schema',
-                    config: defaultConfig,
-                  ),
-                  for (final SchemaConfig c in configs)
-                    option(
-                      value: c.label,
-                      title: c.label,
-                      subtitle: c.isDefault ? 'Default' : null,
-                      config: c,
-                    ),
-                ],
-              ),
-            ),
-          ],
         ),
       ),
     );
   }
 }
 
-/// Image icon that opens the schema's reference image in full.
-class _SchemaImageButton extends StatelessWidget {
-  const _SchemaImageButton({required this.config});
+/// A template image fetched with the bearer token
+/// (`GET …/schema-configs/{id}/image`), cached by `id|image_updated_at`, and
+/// never cropped ([BoxFit.contain] by default).
+class SchemaTemplateImage extends ConsumerWidget {
+  const SchemaTemplateImage({
+    super.key,
+    required this.config,
+    this.fit = BoxFit.contain,
+    this.placeholder,
+  });
+
+  final SchemaConfig config;
+  final BoxFit fit;
+
+  /// Shown while loading fails or when there is no image.
+  final Widget? placeholder;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final Widget fallback = placeholder ?? const _ImagePlaceholder();
+    final String orgId = config.orgId.isNotEmpty
+        ? config.orgId
+        : ref.watch(authNotifierProvider).valueOrNull?.userProfile?.id ?? '';
+    if (!config.hasImage || orgId.isEmpty || config.id.isEmpty) {
+      return fallback;
+    }
+    final AsyncValue<Uint8List> image = ref.watch(
+      schemaConfigImageProvider(config.imageCacheKey(orgId)),
+    );
+    return image.when(
+      loading: () => const Center(
+        child: SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      ),
+      error: (Object _, StackTrace _) => fallback,
+      data: (Uint8List bytes) => Image.memory(
+        bytes,
+        fit: fit,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => fallback,
+      ),
+    );
+  }
+}
+
+class _ImagePlaceholder extends StatelessWidget {
+  const _ImagePlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: Icon(
+        Icons.badge_outlined,
+        size: 30,
+        color: AppColors.textTertiary,
+      ),
+    );
+  }
+}
+
+class _PreviewButton extends StatelessWidget {
+  const _PreviewButton({required this.config});
 
   final SchemaConfig config;
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      tooltip: 'View schema image',
-      icon: const Icon(Icons.image_outlined, size: 20),
-      color: AppColors.brandBlue,
-      onPressed: () => showDialog<void>(
-        context: context,
-        builder: (BuildContext context) => _SchemaImageDialog(config: config),
+    return Material(
+      color: Colors.white.withValues(alpha: 0.9),
+      shape: const CircleBorder(),
+      child: IconButton(
+        tooltip: 'Preview',
+        visualDensity: VisualDensity.compact,
+        iconSize: 18,
+        icon: const Icon(Icons.zoom_in_rounded),
+        color: AppColors.brandBlue,
+        onPressed: () => showDialog<void>(
+          context: context,
+          builder: (BuildContext context) =>
+              _TemplatePreviewDialog(config: config),
+        ),
       ),
     );
   }
 }
 
-class _SchemaImageDialog extends ConsumerWidget {
-  const _SchemaImageDialog({required this.config});
+class _TemplatePreviewDialog extends StatelessWidget {
+  const _TemplatePreviewDialog({required this.config});
 
   final SchemaConfig config;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final String url = config.imageUrl ?? '';
+  Widget build(BuildContext context) {
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
       clipBehavior: Clip.antiAlias,
@@ -429,61 +580,167 @@ class _SchemaImageDialog extends ConsumerWidget {
             ),
           ),
           Flexible(
-            child: FutureBuilder<String?>(
-              future: ref.read(tokenStorageProvider).getToken(),
-              builder: (BuildContext context, AsyncSnapshot<String?> snap) {
-                if (snap.connectionState != ConnectionState.done) {
-                  return const SizedBox(
-                    height: 220,
-                    child: Center(child: CircularProgressIndicator()),
-                  );
-                }
-                final String? token = snap.data?.trim();
-                return Container(
-                  color: AppColors.offWhite,
-                  constraints: BoxConstraints(
-                    maxHeight: MediaQuery.sizeOf(context).height * 0.7,
-                  ),
-                  child: InteractiveViewer(
-                    maxScale: 5,
-                    child: Image.network(
-                      url,
-                      fit: BoxFit.contain,
-                      headers: token == null || token.isEmpty
-                          ? null
-                          : <String, String>{'Authorization': 'Bearer $token'},
-                      loadingBuilder: (_, Widget child, ImageChunkEvent? p) =>
-                          p == null
-                          ? child
-                          : const SizedBox(
-                              height: 220,
-                              child: Center(child: CircularProgressIndicator()),
-                            ),
-                      errorBuilder: (_, _, _) => const SizedBox(
-                        height: 160,
-                        child: Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Icon(
-                                Icons.broken_image_outlined,
-                                color: AppColors.textTertiary,
-                                size: 32,
-                              ),
-                              SizedBox(height: 8),
-                              Text('Image couldn’t be loaded'),
-                            ],
-                          ),
+            child: Container(
+              color: AppColors.offWhite,
+              constraints: BoxConstraints(
+                minHeight: 200,
+                maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+              ),
+              child: InteractiveViewer(
+                maxScale: 5,
+                child: SchemaTemplateImage(
+                  config: config,
+                  placeholder: const Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(
+                          Icons.broken_image_outlined,
+                          color: AppColors.textTertiary,
+                          size: 32,
                         ),
-                      ),
+                        SizedBox(height: 8),
+                        Text('Image couldn’t be loaded'),
+                      ],
                     ),
                   ),
-                );
-              },
+                ),
+              ),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _SkeletonRow extends StatelessWidget {
+  const _SkeletonRow();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: _TemplateCard.height,
+      child: Row(
+        children: <Widget>[
+          for (int i = 0; i < 2; i++) ...<Widget>[
+            if (i > 0) const SizedBox(width: 10),
+            Container(
+              width: _TemplateCard.width,
+              decoration: BoxDecoration(
+                color: AppColors.offWhite,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _LoadError extends StatelessWidget {
+  const _LoadError({required this.onRetry, required this.onUseDefault});
+
+  final VoidCallback onRetry;
+  final VoidCallback onUseDefault;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.offWhite,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            "Templates couldn't be loaded.",
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: <Widget>[
+              OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
+              TextButton(
+                onPressed: onUseDefault,
+                child: const Text("Continue with your organization's default"),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoLine extends StatelessWidget {
+  const _InfoLine({
+    required this.text,
+    required this.actionLabel,
+    required this.onAction,
+  });
+
+  final String text;
+  final String actionLabel;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: <Widget>[
+        Expanded(
+          child: Text(
+            text,
+            style: GoogleFonts.inter(
+              fontSize: 12,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ),
+        TextButton(onPressed: onAction, child: Text(actionLabel)),
+      ],
+    );
+  }
+}
+
+class _Warning extends StatelessWidget {
+  const _Warning({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const Icon(
+          Icons.warning_amber_rounded,
+          size: 16,
+          color: Color(0xFFB45309),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            text,
+            style: GoogleFonts.inter(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: const Color(0xFFB45309),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -9,7 +9,6 @@ import 'package:lucide_flutter/lucide_flutter.dart';
 import '../../../../core/models/schema_config_models.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/router/app_router.dart';
-import '../../../../core/services/token_storage.dart';
 import '../../../../core/utils/file_picker_util.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/tmz_button.dart';
@@ -17,6 +16,7 @@ import '../../../../core/widgets/tmz_input.dart';
 import '../../../../core/widgets/tmz_sheets.dart';
 import '../../../auth/application/auth_notifier.dart';
 import '../../data/verification_repository.dart';
+import '../../verification_flow/presentation/widgets/schema_config_selector.dart';
 
 /// Settings → Custom Schemas. The organization's dynamic schema
 /// configurations (`/auth/organizations/{org_id}/schema-configs`,
@@ -374,14 +374,9 @@ class _SchemaConfigsPageState extends ConsumerState<SchemaConfigsPage> {
             fileName: file.name,
             extension: file.extension,
           );
-      // A replaced image may keep the same URL: drop the cached bytes for
-      // both the old and the returned URL so the new image is fetched.
+      // The image bytes are cached by `id|image_updated_at`, so the new
+      // timestamp below makes the replaced image load again.
       final String? newUrl = updated.imageUrl;
-      for (final String? url in <String?>{config.imageUrl, newUrl}) {
-        if (url != null) {
-          PaintingBinding.instance.imageCache.evict(NetworkImage(url));
-        }
-      }
       if (!mounted) return;
       final List<SchemaConfig>? current = _configs.valueOrNull;
       if (current != null && newUrl != null) {
@@ -883,28 +878,11 @@ class _SchemaImage extends ConsumerWidget {
         border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       alignment: Alignment.center,
-      child: config.imageUrl == null
-          ? fallback
-          : FutureBuilder<String?>(
-              future: ref.read(tokenStorageProvider).getToken(),
-              builder: (BuildContext context, AsyncSnapshot<String?> snapshot) {
-                final String? token = snapshot.data?.trim();
-                return Image.network(
-                  config.imageUrl!,
-                  // Rebuild (and refetch) when the image is replaced.
-                  key: ValueKey<String>(
-                    '${config.imageUrl}|${config.imageUpdatedAt ?? ''}',
-                  ),
-                  width: 34,
-                  height: 34,
-                  fit: BoxFit.cover,
-                  headers: token == null || token.isEmpty
-                      ? null
-                      : <String, String>{'Authorization': 'Bearer $token'},
-                  errorBuilder: (_, _, _) => fallback,
-                );
-              },
-            ),
+      child: SchemaTemplateImage(
+        config: config,
+        fit: BoxFit.contain,
+        placeholder: fallback,
+      ),
     );
   }
 }

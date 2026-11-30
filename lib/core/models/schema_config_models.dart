@@ -78,6 +78,18 @@ class SchemaConfig {
   /// version can be saved, so the editor loads that id instead.
   final String? newerVersionId;
 
+  /// The template has an image when `image_url` or `image_updated_at` is set.
+  bool get hasImage =>
+      (imageUrl ?? '').trim().isNotEmpty ||
+      (imageUpdatedAt ?? '').trim().isNotEmpty;
+
+  /// Cache key for the image bytes: changes when the image is replaced.
+  /// The image itself is always fetched from
+  /// `/auth/organizations/{org_id}/schema-configs/{id}/image`, never from
+  /// `image_url` (that is only a "has / changed" signal).
+  String imageCacheKey(String orgId) =>
+      '${orgId.trim()}|$id|${(imageUpdatedAt ?? '').trim().isNotEmpty ? imageUpdatedAt!.trim() : (imageUrl ?? '').trim()}';
+
   /// `is_default` is read-only in the app: defaults are chosen in Dhiway
   /// Spaces, never through the schema-config API.
   ///
